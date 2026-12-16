@@ -1,6 +1,12 @@
 """Core TikTok download engine."""
 
 from .archive import DownloadArchive
+from .comments import (
+    CommentsError,
+    TikTokComment,
+    TikTokCommentsClient,
+    format_comments_text,
+)
 from .downloader import TikTokDownloader
 from .errors import (
     DownloadCancelledError,
@@ -41,6 +47,12 @@ from .sync import (
     ChannelSyncState,
     ChannelUpdateResult,
 )
+from .transcriber import (
+    TranscriptResult,
+    TranscriberError,
+    VideoTranscriber,
+    default_transcriber_dir,
+)
 
 __all__ = [
     "ArchiveSynchronizer",
@@ -50,6 +62,7 @@ __all__ = [
     "ChannelSyncResult",
     "ChannelSyncState",
     "ChannelUpdateResult",
+    "CommentsError",
     "DownloadArchive",
     "DownloadCancelledError",
     "DownloadEvent",
@@ -57,16 +70,23 @@ __all__ = [
     "DownloadFailedError",
     "DownloadProgress",
     "DownloadResult",
+    "TikTokComment",
+    "TikTokCommentsClient",
     "TikTokDownloadError",
     "TikTokDownloader",
+    "TranscriptResult",
+    "TranscriberError",
     "VideoAccessError",
     "VideoMetadata",
+    "VideoTranscriber",
     "YTDLPClient",
+    "default_transcriber_dir",
     "build_video_filename",
     "classify_error_message",
     "extract_username",
     "extract_username_from_url",
     "format_publication_date",
+    "format_comments_text",
     "friendly_access_error_message",
     "generate_topic",
     "normalize_profile_url",

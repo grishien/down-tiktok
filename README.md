@@ -9,13 +9,17 @@ It supports multiple TikTok channels, incremental downloads, new-video detection
 - Python 3.12+
 - CustomTkinter — desktop UI
 - yt-dlp — TikTok metadata extraction and downloading
+- python-vlc / VLC — embedded video playback in the desktop UI
+- faster-whisper (via the sibling `mp4_transcribe` project) — optional video transcription
 - SQLite — application metadata and download history
 - pathlib — filesystem operations
 - threading / queue — background downloads and UI updates
 
 ## Installation
 
-Requirements: Windows 10/11, Python 3.12 or newer, and an internet connection for TikTok operations.
+Requirements: Windows 10/11, Python 3.12 or newer, an internet connection for TikTok operations, and VLC media player for embedded video playback. VLC is detected from standard Windows install locations (including a per-user install at `%LOCALAPPDATA%\Programs\VideoLAN\VLC`) or a `vlc/` folder in the project directory; you can also set `VLC_HOME`.
+
+Transcription uses the sibling project `../mp4_transcribe` through its own `.venv\Scripts\python.exe` and `transcribe.py --json-result`. `faster-whisper` does not need to be installed in this project’s environment. Set `TIKTOK_TRANSCRIBER_DIR` if the transcription project lives elsewhere.
 
 Open PowerShell in the project directory:
 
@@ -55,9 +59,11 @@ To start without the launcher:
 4. **Download / Update**: select a channel and click **Download / Update**. Only videos not already present locally are downloaded. Progress shows the current channel, video, filename, progress bars, downloaded/total counts, and speed. **Stop** safely cancels the current download.
 5. **Errors and retries**: failures and access restrictions appear in the Errors panel. When an operation is retryable, click **Retry Failed**.
 6. **Channel notes**: select a channel and click **Edit Notes** (or click the channel's Notes cell) to describe what the channel is about. Notes are shown in the **Notes** column of the channel list and saved in the archive database.
-7. **Browse videos**: select a channel to see its videos with filename, publication date, and file size. Sort by date and use **Open** or **Folder** to open a video or its directory, or **Open Folder** for the channel directory.
-8. **Remove a channel**: click **Remove Channel**. Removing a channel keeps media files unless you explicitly choose **Delete media and remove** in the confirmation dialog. Media is never deleted automatically.
-9. **Window settings**: window size/position and sort preference are saved in `data/ui_settings.json` and restored on restart.
+7. **Browse videos**: select a channel to see its videos with filename, publication date, and file size. Sort by date and use **Play** to play a video in the embedded player panel, **Open** to open it in the default external player, or **Folder** to open its directory. **Open Folder** opens the channel directory. The player panel has Play/Pause and Stop controls, a draggable timeline, and shows playback position and duration. Drag the divider between the list and player to resize them.
+8. **Transcribe**: click **Transcribe** on a video row to run the local faster-whisper project. The transcript is saved next to the video as a `.txt` file with the same filename stem. A truncated transcript preview appears in the video row; click it to open the full text dialog with a **Copy** button.
+9. **Comments**: click **Get/Renew Comments** on a video row to download comments from TikTok and save them next to the video as `<filename>_comments.txt`. When the file exists, a **See Comments** button appears; click it to view the comments in a popup with a **Copy** button. Renewing overwrites the comments file with fresh data.
+10. **Remove a channel**: click **Remove Channel**. Removing a channel keeps media files unless you explicitly choose **Delete media and remove** in the confirmation dialog. Media is never deleted automatically.
+11. **Window settings**: window size/position, sort preference, and player width are saved in `data/ui_settings.json` and restored on restart.
 
 ## Storage and Recovery
 
@@ -85,6 +91,8 @@ project/
 
 - Video filenames follow `<DATE>-<TOPIC>-<VIDEO_ID>.<ext>`, where DATE is the publication date formatted as `YYYY-MM-DD` (no time component). TOPIC is built from the first meaningful title/caption words, sanitized for Windows filesystems. The video ID keeps names unique and the original extension is preserved. Older files that include a time component are still recognized by the archive scanner.
 - Channel notes are stored in the `notes` column of the SQLite `channels` table; existing databases are migrated automatically on startup.
+- Transcript sidecars are plain UTF-8 `.txt` files placed next to each video with the same filename stem (for example `2026-12-15-topic-123.mp4` → `2026-12-15-topic-123.txt`). Existing sidecar files are loaded automatically when the video list refreshes.
+- Comments sidecars are plain UTF-8 `.txt` files named `<video_stem>_comments.txt` next to the video (for example `2026-12-15-topic-123_comments.txt`). They are fetched through TikTok's web comment API using `curl-cffi`. If a video has no comments, no comments file is created and the **See Comments** button stays hidden.
 - The filesystem is the source of truth. On startup the app scans `media/` and reconciles SQLite with the actual files, so manually added folders/videos are discovered and missing database rows are rebuilt.
 - Deleting `data/archive.db` is recoverable: the next startup rescans `media/` and restores the archive index.
 - Interrupted or cancelled downloads do not create database records for incomplete files. Partial `.part` files are ignored by the archive scan, and on restart the remaining missing videos are detected and downloaded again without re-downloading completed ones.

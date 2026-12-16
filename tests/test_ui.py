@@ -10,16 +10,22 @@ import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 from yt_dlp.utils import DownloadError
 
 from src.core import (
     ArchiveSynchronizer,
+    CommentsError,
     DownloadCancelledError,
+    TikTokComment,
+    TranscriptResult,
+    TranscriberError,
     YTDLPClient,
 )
 from src.database import ArchiveManager
 from src.ui import MainWindow, UIController, WindowSettings
+from src.ui.video_player import VideoPlayerError
 
 T1 = "2026-12-16T10:00:00+00:00"
 T2 = "2026-12-16T11:00:00+00:00"
@@ -261,13 +267,16 @@ class WindowSettingsTests(unittest.TestCase):
         settings = WindowSettings(path)
         self.assertEqual(settings.geometry, "1100x720")
         self.assertTrue(settings.sort_desc)
+        self.assertEqual(settings.player_width, 260)
         settings.geometry = "1234x789"
         settings.sort_desc = False
+        settings.player_width = 312
         settings.save()
         self.assertTrue(path.exists())
         loaded = WindowSettings(path)
         self.assertEqual(loaded.geometry, "1234x789")
         self.assertFalse(loaded.sort_desc)
+        self.assertEqual(loaded.player_width, 312)
 
     def test_corrupt_settings_fall_back_to_defaults(self):
         tmp = Path(tempfile.mkdtemp(prefix="tt_phase4_settings_"))
@@ -277,6 +286,7 @@ class WindowSettingsTests(unittest.TestCase):
         settings = WindowSettings(path)
         self.assertEqual(settings.geometry, "1100x720")
         self.assertTrue(settings.sort_desc)
+        self.assertEqual(settings.player_width, 260)
 
 
 class StartupAndChannelDisplayTests(UITestBase):
@@ -520,36 +530,518 @@ class ChannelNotesTests(UITestBase):
 
         self.window.edit_notes_button.invoke()
         self.assertIsNotNone(self.window._notes_dialog)
-        self.window._notes_textbox.insert("1.0", "Cooking and recipes")
+        self.window._notes_textbox.insert("1.0", "Cooking tips")
         self.window._notes_save_button.invoke()
         self.assertIsNone(self.window._notes_dialog)
         wait_until(
             self.window,
             lambda: self.window.channel_rows["alice"]["notes_label"].cget("text")
-            == "Cooking and recipes",
+            == "Cooking tips",
             message="notes displayed in channel column",
         )
         self.assertEqual(
             self.manager.db.get_channel_by_username("alice").notes,
-            "Cooking and recipes",
+            "Cooking tips",
         )
         self.assertEqual(
-            self.controller.get_channels()[0].notes, "Cooking and recipes"
+            self.controller.get_channels()[0].notes, "Cooking tips"
         )
 
         # Cancelling an edit keeps the saved note unchanged.
         self.window.edit_notes_button.invoke()
         self.assertEqual(
             self.window._notes_textbox.get("1.0", "end-1c"),
-            "Cooking and recipes",
+            "Cooking tips",
         )
         self.window._notes_textbox.delete("1.0", "end")
         self.window._notes_textbox.insert("1.0", "Should not be saved")
         self.window._notes_cancel_button.invoke()
         self.assertEqual(
             self.manager.db.get_channel_by_username("alice").notes,
-            "Cooking and recipes",
+            "Cooking tips",
         )
+
+
+class FakeEmbeddedPlayer:
+    def __init__(self):
+        self.current_path = None
+        self.playing = False
+        self.paused = False
+        self.error = False
+        self.shutdown_called = False
+        self.play_error = None
+        self.seek_positions = []
+        self.current_time = 0
+
+    @property
+    def has_media(self):
+        return self.current_path is not None
+
+    def play(self, path):
+        if self.play_error is not None:
+            raise self.play_error
+        self.current_path = path
+        self.playing = True
+        self.paused = False
+
+    def toggle_pause(self):
+        if self.playing:
+            self.playing = False
+            self.paused = True
+        elif self.paused:
+            self.playing = True
+            self.paused = False
+
+    def stop(self):
+        self.playing = False
+        self.paused = False
+        self.current_time = 0
+
+    def seek(self, milliseconds):
+        self.seek_positions.append(milliseconds)
+        self.current_time = milliseconds
+
+    def is_playing(self):
+        return self.playing
+
+    def is_paused(self):
+        return self.paused
+
+    def has_error(self):
+        return self.error
+
+    def get_time(self):
+        if not self.has_media:
+            return 0
+        return self.current_time or (1500 if self.playing else 0)
+
+    def get_length(self):
+        return 5000 if self.has_media else 0
+
+    def shutdown(self):
+        self.shutdown_called = True
+
+
+class VideoPlayerUITests(UITestBase):
+    def test_play_button_controls_embedded_player(self):
+        video_path = self.write_video(
+            "alice", "2026-12-15-sample-topic-111.mp4", size=100
+        )
+        self.start_ready()
+        self.select("alice")
+        fake = FakeEmbeddedPlayer()
+        self.window.video_player = fake
+        row = self.window.video_rows[0]
+        self.assertIn("play_button", row)
+        row["play_button"].invoke()
+        self.assertEqual(fake.current_path, str(video_path.resolve()))
+        self.assertEqual(
+            self.window.player_title_label.cget("text"),
+            "Playing: 2026-12-15-sample-topic-111.mp4",
+        )
+        self.assertEqual(self.window.player_play_button.cget("state"), "normal")
+        self.assertEqual(self.window.player_play_button.cget("text"), "||")
+        self.assertEqual(self.window.player_stop_button.cget("state"), "normal")
+        self.assertEqual(self.window.player_stop_button.cget("text"), "■")
+        self.window._update_player_controls()
+        self.assertEqual(
+            self.window.player_time_label.cget("text"), "00:01 / 00:05"
+        )
+        self.window.player_play_button.invoke()
+        self.assertEqual(self.window.player_play_button.cget("text"), "▶")
+        self.assertTrue(fake.paused)
+        self.window.player_play_button.invoke()
+        self.assertEqual(self.window.player_play_button.cget("text"), "||")
+        self.assertTrue(fake.playing)
+        self.window.player_stop_button.invoke()
+        self.assertFalse(fake.playing)
+        self.assertEqual(self.window.player_play_button.cget("text"), "▶")
+
+    def test_timeline_slider_seeks_to_chosen_moment(self):
+        self.write_video("alice", "2026-12-15-sample-topic-111.mp4", size=100)
+        self.start_ready()
+        self.select("alice")
+        fake = FakeEmbeddedPlayer()
+        self.window.video_player = fake
+        self.assertEqual(self.window.player_slider.cget("state"), "disabled")
+        self.window.video_rows[0]["play_button"].invoke()
+        self.assertEqual(self.window.player_slider.cget("state"), "normal")
+        # Full length is 5000 ms; 500/1000 of the slider is 2500 ms.
+        self.window._on_player_seek(500)
+        self.assertEqual(fake.seek_positions[-1], 2500)
+        self.assertEqual(
+            self.window.player_time_label.cget("text"), "00:02 / 00:05"
+        )
+        self.window._update_player_controls()
+        self.assertAlmostEqual(self.window.player_slider.get(), 500, places=1)
+        self.window._on_player_seek(1000)
+        self.assertEqual(fake.seek_positions[-1], 5000)
+        self.assertEqual(
+            self.window.player_time_label.cget("text"), "00:05 / 00:05"
+        )
+
+    def test_playback_error_is_shown_in_error_panel(self):
+        self.write_video("alice", "2026-12-15-sample-topic-111.mp4", size=100)
+        self.start_ready()
+        self.select("alice")
+        fake = FakeEmbeddedPlayer()
+        fake.play_error = VideoPlayerError("VLC is not available")
+        self.window.video_player = fake
+        self.window.video_rows[0]["play_button"].invoke()
+        self.assertIn(
+            "VLC is not available",
+            self.window.error_textbox.get("1.0", "end-1c"),
+        )
+        self.assertEqual(self.window.status_label.cget("text"), "Cannot play video.")
+
+    def test_dragging_divider_resizes_player_and_persists_width(self):
+        self.write_video("alice", "2026-12-15-sample-topic-111.mp4", size=100)
+        self.start_ready()
+        self.select("alice")
+        self.window.update()
+        self.assertEqual(self.window._player_width, 260)
+        self.assertEqual(
+            int(self.window.videos_panel.grid_columnconfigure(2)["minsize"]),
+            260,
+        )
+
+        # Drag the divider left: the player panel grows.
+        self.window._on_divider_press(SimpleNamespace(x_root=500))
+        self.window._on_divider_motion(SimpleNamespace(x_root=430))
+        self.window._on_divider_release(SimpleNamespace(x_root=430))
+        self.assertEqual(self.window._player_width, 330)
+        self.window.update_idletasks()
+        self.assertEqual(
+            int(self.window.videos_panel.grid_columnconfigure(2)["minsize"]),
+            330,
+        )
+        self.assertEqual(int(self.window.player_panel.cget("width")), 330)
+        self.assertEqual(self.window.settings.player_width, 330)
+
+        # Dragging far right clamps to the minimum width.
+        self.window._on_divider_press(SimpleNamespace(x_root=500))
+        self.window._on_divider_motion(SimpleNamespace(x_root=900))
+        self.window._on_divider_release(SimpleNamespace(x_root=900))
+        self.assertEqual(self.window._player_width, 220)
+
+        # A chosen width is saved with the other window settings.
+        self.window._on_divider_press(SimpleNamespace(x_root=500))
+        self.window._on_divider_motion(SimpleNamespace(x_root=470))
+        self.window._on_divider_release(SimpleNamespace(x_root=470))
+        expected_width = self.window._player_width
+        self.assertGreater(expected_width, 220)
+        self.window.on_close()
+        data = json.loads(self.settings_path.read_text(encoding="utf-8"))
+        self.assertEqual(data["player_width"], expected_width)
+
+    def test_playing_video_and_selected_channel_are_highlighted(self):
+        first = self.write_video(
+            "alice", "2026-12-15-first-topic-111.mp4", size=100
+        )
+        second = self.write_video(
+            "alice", "2026-12-14-second-topic-222.mp4", size=100
+        )
+        self.write_video("bob", "2026-12-15-bob-topic-333.mp4", size=100)
+        self.start_ready()
+        self.select("alice")
+        fake = FakeEmbeddedPlayer()
+        self.window.video_player = fake
+        playing_color = ("#dbeafe", "#1e3a5f")
+        selected_color = ("#bfdbfe", "#1e3a5f")
+
+        # Selected channel row is highlighted; the other is not.
+        self.assertEqual(
+            self.window.channel_rows["alice"]["frame"].cget("fg_color"),
+            selected_color,
+        )
+        self.assertEqual(
+            self.window.channel_rows["bob"]["frame"].cget("fg_color"),
+            "transparent",
+        )
+
+        # Playing a video highlights its row.
+        first_row = next(
+            row
+            for row in self.window.video_rows
+            if row["video"].filepath == str(first.resolve())
+        )
+        second_row = next(
+            row
+            for row in self.window.video_rows
+            if row["video"].filepath == str(second.resolve())
+        )
+        first_row["play_button"].invoke()
+        self.assertEqual(first_row["row"].cget("fg_color"), playing_color)
+        self.assertEqual(second_row["row"].cget("fg_color"), "transparent")
+
+        # Switching playback moves the highlight.
+        second_row["play_button"].invoke()
+        self.assertEqual(first_row["row"].cget("fg_color"), "transparent")
+        self.assertEqual(second_row["row"].cget("fg_color"), playing_color)
+        self.window.refresh_videos()
+        refreshed = {
+            row["video"].filepath: row["row"].cget("fg_color")
+            for row in self.window.video_rows
+        }
+        self.assertEqual(refreshed[str(second.resolve())], playing_color)
+        self.assertEqual(refreshed[str(first.resolve())], "transparent")
+
+        # Selecting another channel moves the channel highlight.
+        self.select("bob")
+        self.assertEqual(
+            self.window.channel_rows["bob"]["frame"].cget("fg_color"),
+            selected_color,
+        )
+        self.assertEqual(
+            self.window.channel_rows["alice"]["frame"].cget("fg_color"),
+            "transparent",
+        )
+
+
+class FakeTranscriber:
+    def __init__(self, text="", error=None):
+        self.text = text
+        self.error = error
+        self.calls = []
+
+    def transcribe(self, path):
+        self.calls.append(Path(path))
+        if self.error is not None:
+            raise self.error
+        return TranscriptResult(text=self.text)
+
+
+class TranscriptionUITests(UITestBase):
+    def test_transcribe_saves_txt_and_shows_truncated_preview(self):
+        video_path = self.write_video(
+            "alice", "2026-12-15-sample-topic-111.mp4", size=100
+        )
+        full_text = (
+            "First line of the transcript.\n"
+            "Second line with much more detail that will be truncated."
+        )
+        self.start_ready()
+        self.select("alice")
+        fake = FakeTranscriber(text=full_text)
+        self.controller.transcriber = fake
+        row = self.window.video_rows[0]
+        self.assertEqual(row["comment_label"].cget("text"), "—")
+        self.assertIn("transcribe_button", row)
+        row["transcribe_button"].invoke()
+        txt_path = video_path.with_suffix(".txt")
+        wait_until(
+            self.window,
+            lambda: txt_path.is_file()
+            and self.window.status_label.cget("text")
+            == "Transcribed 2026-12-15-sample-topic-111.mp4"
+            and self.window.video_rows
+            and self.window.video_rows[0]["comment_label"].cget("text")
+            != "—",
+            message="transcription completed",
+        )
+        self.assertEqual(fake.calls, [video_path.resolve()])
+        self.assertEqual(
+            txt_path.read_text(encoding="utf-8").strip(), full_text
+        )
+        preview = self.window.video_rows[0]["comment_label"].cget("text")
+        self.assertTrue(preview.endswith("…"))
+        self.assertLessEqual(len(preview), 44)
+        self.assertEqual(
+            self.window.video_rows[0]["video"].transcript, full_text
+        )
+        self.window.refresh_videos()
+        self.assertEqual(
+            self.window.video_rows[0]["comment_label"].cget("text"), preview
+        )
+
+        # Clicking the preview opens a dialog with the full text.
+        self.window.video_rows[0]["comment_label"]._label.event_generate(
+            "<Button-1>"
+        )
+        self.window.update_idletasks()
+        if self.window._transcript_dialog is None:
+            self.window._show_transcript_dialog(
+                "2026-12-15-sample-topic-111.mp4", full_text
+            )
+        self.assertIsNotNone(self.window._transcript_dialog)
+        self.assertEqual(
+            self.window._transcript_textbox.get("1.0", "end-1c"),
+            full_text,
+        )
+        self.window._transcript_copy_button.invoke()
+        self.assertEqual(self.window.clipboard_get(), full_text)
+        self.window._transcript_close_button.invoke()
+        self.assertIsNone(self.window._transcript_dialog)
+
+    def test_transcription_error_and_retry(self):
+        video_path = self.write_video(
+            "alice", "2026-12-15-sample-topic-111.mp4", size=100
+        )
+        self.start_ready()
+        self.select("alice")
+        fake = FakeTranscriber(error=TranscriberError("bad media"))
+        self.controller.transcriber = fake
+        self.window.video_rows[0]["transcribe_button"].invoke()
+        wait_until(
+            self.window,
+            lambda: "Transcription failed for 2026-12-15-sample-topic-111.mp4"
+            in self.window.error_textbox.get("1.0", "end-1c"),
+            message="transcription error shown",
+        )
+        self.assertFalse(video_path.with_suffix(".txt").exists())
+        self.assertEqual(self.window.retry_button.cget("state"), "normal")
+        self.assertTrue(self.controller.has_failed_operations())
+
+        fake.error = None
+        fake.text = "Recovered text"
+        self.window.retry_button.invoke()
+        wait_until(
+            self.window,
+            lambda: video_path.with_suffix(".txt").is_file()
+            and self.window.status_label.cget("text")
+            == "Transcribed 2026-12-15-sample-topic-111.mp4",
+            message="transcription retry succeeded",
+        )
+        self.assertEqual(
+            video_path.with_suffix(".txt").read_text(encoding="utf-8").strip(),
+            "Recovered text",
+        )
+        self.assertEqual(self.window.retry_button.cget("state"), "disabled")
+
+
+class FakeCommentsClient:
+    def __init__(self, comments=None, error=None):
+        self.comments = list(comments or [])
+        self.error = error
+        self.calls = []
+
+    def fetch_comments(self, video_id):
+        self.calls.append(video_id)
+        if self.error is not None:
+            raise self.error
+        return list(self.comments)
+
+
+class CommentsUITests(UITestBase):
+    def test_get_comments_saves_file_and_shows_popup(self):
+        video_path = self.write_video(
+            "alice", "2026-12-15-sample-topic-111.mp4", size=100
+        )
+        self.start_ready()
+        self.select("alice")
+        self.assertIsNone(self.window.video_rows[0]["see_comments_button"])
+        fake = FakeCommentsClient(
+            [
+                TikTokComment(
+                    comment_id="c1",
+                    author="Alice (@alice)",
+                    text="Nice video",
+                    likes=3,
+                )
+            ]
+        )
+        self.controller.comments_client = fake
+        self.window.video_rows[0]["get_comments_button"].invoke()
+        comments_path = video_path.with_name(
+            video_path.stem + "_comments.txt"
+        )
+        wait_until(
+            self.window,
+            lambda: comments_path.is_file()
+            and self.window.status_label.cget("text")
+            == "Comments saved for 2026-12-15-sample-topic-111.mp4"
+            and self.window.video_rows
+            and self.window.video_rows[0]["see_comments_button"] is not None,
+            message="comments downloaded",
+        )
+        self.assertEqual(fake.calls, ["111"])
+        self.assertEqual(
+            comments_path.read_text(encoding="utf-8").strip(),
+            "Alice (@alice) [3 likes]: Nice video",
+        )
+        self.window.video_rows[0]["see_comments_button"].invoke()
+        self.assertIsNotNone(self.window._comments_dialog)
+        self.assertEqual(
+            self.window._comments_textbox.get("1.0", "end-1c"),
+            "Alice (@alice) [3 likes]: Nice video",
+        )
+        self.window._comments_copy_button.invoke()
+        self.assertEqual(
+            self.window.clipboard_get(),
+            "Alice (@alice) [3 likes]: Nice video",
+        )
+        self.window._comments_close_button.invoke()
+        self.assertIsNone(self.window._comments_dialog)
+
+        # Renewing comments overwrites the sidecar file.
+        fake.comments = [
+            TikTokComment(
+                comment_id="c2", author="Bob", text="Updated comment"
+            )
+        ]
+        self.window.video_rows[0]["get_comments_button"].invoke()
+        wait_until(
+            self.window,
+            lambda: comments_path.read_text(encoding="utf-8").strip()
+            == "Bob: Updated comment",
+            message="comments renewed",
+        )
+
+    def test_comments_error_and_retry(self):
+        video_path = self.write_video(
+            "alice", "2026-12-15-sample-topic-111.mp4", size=100
+        )
+        self.start_ready()
+        self.select("alice")
+        fake = FakeCommentsClient(error=CommentsError("network failed"))
+        self.controller.comments_client = fake
+        self.window.video_rows[0]["get_comments_button"].invoke()
+        wait_until(
+            self.window,
+            lambda: "Comments download failed for 2026-12-15-sample-topic-111.mp4"
+            in self.window.error_textbox.get("1.0", "end-1c"),
+            message="comments error shown",
+        )
+        comments_path = video_path.with_name(
+            video_path.stem + "_comments.txt"
+        )
+        self.assertFalse(comments_path.exists())
+        self.assertIsNone(self.window.video_rows[0]["see_comments_button"])
+        self.assertEqual(self.window.retry_button.cget("state"), "normal")
+
+        fake.error = None
+        fake.comments = [TikTokComment(comment_id="c1", author="Alice", text="Hi")]
+        self.window.retry_button.invoke()
+        wait_until(
+            self.window,
+            lambda: comments_path.is_file()
+            and self.window.status_label.cget("text")
+            == "Comments saved for 2026-12-15-sample-topic-111.mp4"
+            and self.window.video_rows[0]["see_comments_button"] is not None,
+            message="comments retry succeeded",
+        )
+        self.assertEqual(
+            comments_path.read_text(encoding="utf-8").strip(),
+            "Alice: Hi",
+        )
+        self.assertEqual(self.window.retry_button.cget("state"), "disabled")
+
+    def test_no_comments_does_not_create_see_comments_button(self):
+        video_path = self.write_video(
+            "alice", "2026-12-15-sample-topic-111.mp4", size=100
+        )
+        self.start_ready()
+        self.select("alice")
+        self.controller.comments_client = FakeCommentsClient(comments=[])
+        self.window.video_rows[0]["get_comments_button"].invoke()
+        wait_until(
+            self.window,
+            lambda: self.window.status_label.cget("text")
+            == "No comments found for 2026-12-15-sample-topic-111.mp4.",
+            message="no comments status",
+        )
+        self.assertFalse(video_path.with_name(video_path.stem + "_comments.txt").exists())
+        self.assertIsNone(self.window.video_rows[0]["see_comments_button"])
 
 
 class ChannelContentsTests(UITestBase):

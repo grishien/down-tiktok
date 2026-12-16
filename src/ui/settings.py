@@ -17,6 +17,7 @@ class WindowSettings:
         self.path = Path(path)
         self.geometry = DEFAULT_GEOMETRY
         self.sort_desc = True
+        self.player_width = 260
         self.load()
 
     def load(self) -> None:
@@ -34,10 +35,21 @@ class WindowSettings:
         sort_desc = data.get("sort_desc")
         if isinstance(sort_desc, bool):
             self.sort_desc = sort_desc
+        player_width = data.get("player_width")
+        if (
+            isinstance(player_width, int)
+            and not isinstance(player_width, bool)
+            and player_width > 0
+        ):
+            self.player_width = player_width
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"geometry": self.geometry, "sort_desc": self.sort_desc}
+        payload = {
+            "geometry": self.geometry,
+            "sort_desc": self.sort_desc,
+            "player_width": self.player_width,
+        }
         temp_path = self.path.with_name(f"{self.path.name}.tmp")
         temp_path.write_text(
             json.dumps(payload, indent=2, ensure_ascii=False),

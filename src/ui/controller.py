@@ -17,7 +17,10 @@ from ..core import (
     ArchiveSynchronizer,
     DownloadEvent,
     DownloadEventType,
+    TikTokCommentsClient,
+    VideoTranscriber,
     extract_username,
+    format_comments_text,
     normalize_profile_url,
 )
 from ..database import ArchiveManager, parse_video_filename
@@ -52,6 +55,8 @@ class VideoRow:
     sort_key: Optional[float]
     filesize: int
     filepath: str
+    transcript: str = ""
+    has_comments: bool = False
 
 
 def format_file_size(size: int | float) -> str:
@@ -116,9 +121,13 @@ class UIController:
         manager: ArchiveManager,
         synchronizer: Optional[ArchiveSynchronizer] = None,
         path_opener: Optional[Callable[[str], Any]] = None,
+        transcriber: Optional[VideoTranscriber] = None,
+        comments_client: Optional[TikTokCommentsClient] = None,
     ) -> None:
         self.manager = manager
         self.synchronizer = synchronizer or ArchiveSynchronizer(manager)
+        self.transcriber = transcriber or VideoTranscriber()
+        self.comments_client = comments_client or TikTokCommentsClient()
         self.events: "queue.Queue[UIEvent]" = queue.Queue()
         self._path_opener = path_opener or self._default_open_path
         self._failed_lock = threading.Lock()
@@ -129,6 +138,10 @@ class UIController:
         self._cancel_event: Optional[threading.Event] = None
         self._threads: list[threading.Thread] = []
         self._threads_lock = threading.Lock()
+        self._transcribe_lock = threading.Lock()
+        self._transcribing_paths: set[str] = set()
+        self._comments_lock = threading.Lock()
+        self._comments_in_progress: set[str] = set()
         self._shutting_down = False
         self.synchronizer.downloader.add_event_listener(self._on_download_event)
 
@@ -216,6 +229,15 @@ class UIController:
             elif kind == "download":
                 if target:
                     self.download_channel(target)
+            elif kind == "transcribe":
+                if target:
+                    self.transcribe_video(target)
+            elif kind == "comments":
+                if target:
+                    self.download_comments(
+                        target,
+                        parse_video_filename(Path(target).name).video_id,
+                    )
         return len(operations)
 
     # ------------------------------------------------------------------
@@ -275,6 +297,34 @@ class UIController:
             )
         return summaries
 
+    @staticmethod
+    def comments_sidecar_path(video_path: Path) -> Path:
+        return video_path.with_name(video_path.stem + "_comments.txt")
+
+    @staticmethod
+    def _read_transcript_sidecar(video_path: Path) -> str:
+        sidecar = video_path.with_suffix(".txt")
+        try:
+            if sidecar.is_file():
+                return sidecar.read_text(
+                    encoding="utf-8", errors="replace"
+                ).strip()
+        except OSError:
+            return ""
+        return ""
+
+    def read_comments(self, filepath: str) -> str:
+        path = Path(filepath)
+        sidecar = self.comments_sidecar_path(path)
+        try:
+            if sidecar.is_file():
+                return sidecar.read_text(
+                    encoding="utf-8", errors="replace"
+                ).strip()
+        except OSError:
+            return ""
+        return ""
+
     def get_videos(self, username: str, sort_desc: bool = True) -> list[VideoRow]:
         rows: list[VideoRow] = []
         for record in self.manager.list_videos(username):
@@ -290,6 +340,8 @@ class UIController:
                     sort_key=sort_key,
                     filesize=record.filesize,
                     filepath=str(path),
+                    transcript=self._read_transcript_sidecar(path),
+                    has_comments=self.comments_sidecar_path(path).is_file(),
                 )
             )
         known = [row for row in rows if row.sort_key is not None]
@@ -675,6 +727,147 @@ class UIController:
             self._emit(
                 "status", message=event.message or "Retrying download..."
             )
+
+    # ------------------------------------------------------------------
+    # Transcription
+    # ------------------------------------------------------------------
+    def transcribe_video(self, filepath: str) -> bool:
+        path = Path(filepath)
+        if not path.is_file():
+            self._emit("error", message=f"Video file not found: {path}")
+            return False
+        try:
+            key = os.path.normcase(str(path.resolve()))
+        except OSError:
+            key = os.path.normcase(str(path))
+        with self._transcribe_lock:
+            if key in self._transcribing_paths:
+                self._emit(
+                    "status",
+                    message=f"Transcription already in progress for {path.name}.",
+                )
+                return False
+            self._transcribing_paths.add(key)
+        self._spawn(
+            f"transcribe-{path.stem}",
+            lambda: self._transcribe_worker(path, key),
+        )
+        return True
+
+    def _transcribe_worker(self, path: Path, key: str) -> None:
+        self._emit("status", message=f"Transcribing {path.name}...")
+        target = str(path)
+        try:
+            result = self.transcriber.transcribe(path)
+            text = (result.text or "").strip()
+            sidecar = path.with_suffix(".txt")
+            try:
+                sidecar.write_text(
+                    text + ("\n" if text else ""),
+                    encoding="utf-8",
+                )
+            except OSError as exc:
+                raise RuntimeError(
+                    f"Cannot save transcript file: {exc}"
+                ) from exc
+        except Exception as exc:
+            self._register_failure("transcribe", target)
+            self._emit(
+                "error",
+                message=f"Transcription failed for {path.name}: {exc}",
+                retryable=True,
+            )
+            self._emit(
+                "status",
+                message=f"Transcription failed for {path.name}.",
+            )
+            return
+        finally:
+            with self._transcribe_lock:
+                self._transcribing_paths.discard(key)
+        self._clear_failure("transcribe", target)
+        self._emit("videos", username=None)
+        self._emit("status", message=f"Transcribed {path.name}")
+
+    # ------------------------------------------------------------------
+    # Comments
+    # ------------------------------------------------------------------
+    def download_comments(self, filepath: str, video_id: str) -> bool:
+        path = Path(filepath)
+        if not path.is_file():
+            self._emit("error", message=f"Video file not found: {path}")
+            return False
+        video_id = str(video_id or "").strip()
+        if not video_id.isdigit():
+            self._emit(
+                "error",
+                message=(
+                    f"Cannot download comments for {path.name}: "
+                    "TikTok video ID is missing."
+                ),
+            )
+            return False
+        try:
+            key = os.path.normcase(str(path.resolve()))
+        except OSError:
+            key = os.path.normcase(str(path))
+        with self._comments_lock:
+            if key in self._comments_in_progress:
+                self._emit(
+                    "status",
+                    message=f"Comments download already in progress for {path.name}.",
+                )
+                return False
+            self._comments_in_progress.add(key)
+        self._spawn(
+            f"comments-{path.stem}",
+            lambda: self._download_comments_worker(path, video_id, key),
+        )
+        return True
+
+    def _download_comments_worker(
+        self, path: Path, video_id: str, key: str
+    ) -> None:
+        self._emit("status", message=f"Downloading comments for {path.name}...")
+        target = str(path)
+        try:
+            comments = self.comments_client.fetch_comments(video_id)
+            if not comments:
+                self._clear_failure("comments", target)
+                self._emit(
+                    "status",
+                    message=f"No comments found for {path.name}.",
+                )
+                return
+            text = format_comments_text(comments)
+            sidecar = self.comments_sidecar_path(path)
+            try:
+                sidecar.write_text(
+                    text + ("\n" if text else ""),
+                    encoding="utf-8",
+                )
+            except OSError as exc:
+                raise RuntimeError(
+                    f"Cannot save comments file: {exc}"
+                ) from exc
+        except Exception as exc:
+            self._register_failure("comments", target)
+            self._emit(
+                "error",
+                message=f"Comments download failed for {path.name}: {exc}",
+                retryable=True,
+            )
+            self._emit(
+                "status",
+                message=f"Could not download comments for {path.name}.",
+            )
+            return
+        finally:
+            with self._comments_lock:
+                self._comments_in_progress.discard(key)
+        self._clear_failure("comments", target)
+        self._emit("videos", username=None)
+        self._emit("status", message=f"Comments saved for {path.name}")
 
     # ------------------------------------------------------------------
     # Opening files / folders

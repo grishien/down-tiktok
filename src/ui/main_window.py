@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import tkinter as tk
 from pathlib import Path
 from typing import Any, Optional
 
@@ -17,10 +18,24 @@ from .controller import (
     format_speed,
 )
 from .settings import WindowSettings
+from .video_player import (
+    EmbeddedVideoPlayer,
+    VideoPlayerError,
+    format_playback_time,
+)
 
-_SELECTED_COLOR = ("gray75", "gray30")
+_SELECTED_COLOR = ("#bfdbfe", "#1e3a5f")
+_PLAYING_COLOR = ("#dbeafe", "#1e3a5f")
 _NORMAL_COLOR = "transparent"
 _NEW_COLOR = ("#b45309", "#fbbf24")
+_PLAY_ICON = "▶"
+_PAUSE_ICON = "||"
+_STOP_ICON = "■"
+_MIN_VIDEOS_LIST_WIDTH = 180
+_MIN_PLAYER_WIDTH = 220
+_DEFAULT_PLAYER_WIDTH = 260
+_DIVIDER_COLUMN_WIDTH = 10
+_PANEL_PADDING_ALLOWANCE = 30
 
 
 class MainWindow(ctk.CTk):
@@ -43,6 +58,32 @@ class MainWindow(ctk.CTk):
         self._notes_dialog: Optional[ctk.CTkToplevel] = None
         self._notes_dialog_username: Optional[str] = None
         self._notes_textbox: Optional[ctk.CTkTextbox] = None
+        self._transcript_dialog: Optional[ctk.CTkToplevel] = None
+        self._transcript_textbox: Optional[ctk.CTkTextbox] = None
+        self._transcript_dialog_text = ""
+        self._comments_dialog: Optional[ctk.CTkToplevel] = None
+        self._comments_textbox: Optional[ctk.CTkTextbox] = None
+        self._comments_dialog_text = ""
+        self._player_poll_job: Optional[str] = None
+        self._player_filename = ""
+        self._playing_filepath: Optional[Path] = None
+        self._player_width = max(
+            _MIN_PLAYER_WIDTH,
+            min(
+                1200,
+                int(
+                    getattr(
+                        self.settings,
+                        "player_width",
+                        _DEFAULT_PLAYER_WIDTH,
+                    )
+                ),
+            ),
+        )
+        self._divider_drag_start_x: Optional[int] = None
+        self._divider_drag_start_width = self._player_width
+        self._player_slider_dragging = False
+        self.video_player: Optional[EmbeddedVideoPlayer] = None
         self.selected_channel: Optional[str] = None
         self.sort_desc = bool(self.settings.sort_desc)
         self.channel_rows: dict[str, dict[str, Any]] = {}
@@ -154,7 +195,7 @@ class MainWindow(ctk.CTk):
                 width=self._channel_column_width(column),
             ).grid(row=0, column=column, sticky="ew", padx=padx)
         self.channels_frame = ctk.CTkScrollableFrame(
-            channels_panel, width=470, height=360
+            channels_panel, width=410, height=360
         )
         self.channels_frame.grid(
             row=2, column=0, sticky="nsew", padx=6, pady=(0, 6)
@@ -162,8 +203,18 @@ class MainWindow(ctk.CTk):
 
         videos_panel = ctk.CTkFrame(content)
         videos_panel.grid(row=0, column=1, sticky="nsew")
+        self.videos_panel = videos_panel
+        videos_panel.grid_rowconfigure(0, weight=0)
         videos_panel.grid_rowconfigure(1, weight=1)
-        videos_panel.grid_columnconfigure(0, weight=1)
+        videos_panel.grid_columnconfigure(
+            0, weight=1, minsize=_MIN_VIDEOS_LIST_WIDTH
+        )
+        videos_panel.grid_columnconfigure(
+            1, weight=0, minsize=_DIVIDER_COLUMN_WIDTH
+        )
+        videos_panel.grid_columnconfigure(
+            2, weight=0, minsize=self._player_width
+        )
         videos_header = ctk.CTkFrame(videos_panel, fg_color="transparent")
         videos_header.grid(row=0, column=0, sticky="ew", padx=8, pady=(8, 4))
         videos_header.grid_columnconfigure(0, weight=1)
@@ -171,19 +222,114 @@ class MainWindow(ctk.CTk):
             videos_header,
             text="Downloaded videos: 0",
             font=ctk.CTkFont(size=14, weight="bold"),
+            anchor="w",
         )
         self.video_count_label.grid(row=0, column=0, sticky="w")
         self.sort_button = ctk.CTkButton(
             videos_header,
             text=self._sort_button_text(),
-            width=150,
+            width=130,
             command=self.toggle_sort,
         )
-        self.sort_button.grid(row=0, column=1, sticky="e")
-        self.videos_frame = ctk.CTkScrollableFrame(videos_panel, height=360)
+        self.sort_button.grid(row=1, column=0, sticky="w", pady=(4, 0))
+        self.videos_frame = ctk.CTkScrollableFrame(videos_panel, height=200)
         self.videos_frame.grid(
             row=1, column=0, sticky="nsew", padx=6, pady=(0, 6)
         )
+
+        # Draggable divider that resizes the player panel.
+        self.player_divider = tk.Frame(
+            videos_panel,
+            bg="#6b6b6b",
+            width=6,
+            cursor="sb_h_double_arrow",
+        )
+        self.player_divider.grid(
+            row=0, column=1, rowspan=2, sticky="ns", padx=2, pady=(8, 6)
+        )
+        self.player_divider.bind("<Button-1>", self._on_divider_press)
+        self.player_divider.bind("<B1-Motion>", self._on_divider_motion)
+        self.player_divider.bind("<ButtonRelease-1>", self._on_divider_release)
+
+        # Embedded video player panel, to the right of the videos list.
+        player_panel = ctk.CTkFrame(videos_panel)
+        self.player_panel = player_panel
+        player_panel.grid_propagate(False)
+        player_panel.configure(width=self._player_width)
+        player_panel.grid(
+            row=0, column=2, rowspan=2, sticky="nsew", padx=(0, 6), pady=(8, 6)
+        )
+        player_panel.grid_rowconfigure(1, weight=1)
+        player_panel.grid_columnconfigure(0, weight=1)
+        self.player_title_label = ctk.CTkLabel(
+            player_panel,
+            text="Player — press Play on a video",
+            anchor="w",
+            justify="left",
+            wraplength=max(120, self._player_width - 24),
+        )
+        self.player_title_label.grid(
+            row=0, column=0, sticky="ew", padx=8, pady=(6, 2)
+        )
+        self.video_surface = tk.Frame(
+            player_panel, bg="black", height=220, width=1
+        )
+        self.video_surface.grid(
+            row=1, column=0, sticky="nsew", padx=8, pady=2
+        )
+        self.video_surface.grid_propagate(False)
+        player_controls = ctk.CTkFrame(player_panel, fg_color="transparent")
+        player_controls.grid(
+            row=2, column=0, sticky="ew", padx=6, pady=(2, 6)
+        )
+        player_controls.grid_columnconfigure(2, weight=1)
+        self.player_play_button = ctk.CTkButton(
+            player_controls,
+            text=_PLAY_ICON,
+            width=32,
+            height=26,
+            command=self._on_player_play_pause,
+            state="disabled",
+        )
+        self.player_play_button.grid(row=0, column=0, padx=(0, 2))
+        self.player_stop_button = ctk.CTkButton(
+            player_controls,
+            text=_STOP_ICON,
+            width=32,
+            height=26,
+            command=self._on_player_stop,
+            state="disabled",
+        )
+        self.player_stop_button.grid(row=0, column=1, padx=(0, 4))
+        self.player_slider = ctk.CTkSlider(
+            player_controls,
+            from_=0,
+            to=1000,
+            width=1,
+            command=self._on_player_seek,
+            state="disabled",
+        )
+        self.player_slider.grid(
+            row=0, column=2, sticky="ew", padx=(0, 4)
+        )
+        self.player_slider.set(0)
+        try:
+            self.player_slider._canvas.bind(
+                "<ButtonPress-1>", self._on_seek_press, add="+"
+            )
+            self.player_slider._canvas.bind(
+                "<ButtonRelease-1>", self._on_seek_release, add="+"
+            )
+        except Exception:
+            pass
+        self.player_time_label = ctk.CTkLabel(
+            player_controls,
+            text="00:00 / 00:00",
+            anchor="e",
+        )
+        self.player_time_label.grid(row=0, column=3, sticky="e")
+        videos_panel.bind("<Configure>", self._on_videos_panel_configure)
+        self.video_player = EmbeddedVideoPlayer(self.video_surface)
 
         # Download progress panel.
         progress_panel = ctk.CTkFrame(self)
@@ -194,38 +340,38 @@ class MainWindow(ctk.CTk):
             progress_panel, text="Channel: —", anchor="w"
         )
         self.current_channel_label.grid(
-            row=0, column=0, sticky="w", padx=10, pady=(8, 2)
+            row=0, column=0, sticky="w", padx=10, pady=(4, 0)
         )
         self.current_video_label = ctk.CTkLabel(
             progress_panel, text="Video: —", anchor="w"
         )
         self.current_video_label.grid(
-            row=0, column=1, sticky="w", padx=10, pady=(8, 2)
+            row=0, column=1, sticky="w", padx=10, pady=(4, 0)
         )
         self.current_filename_label = ctk.CTkLabel(
             progress_panel, text="File: —", anchor="w"
         )
         self.current_filename_label.grid(
-            row=1, column=0, columnspan=2, sticky="w", padx=10, pady=2
+            row=1, column=0, columnspan=2, sticky="w", padx=10, pady=1
         )
         self.video_progress = ctk.CTkProgressBar(progress_panel)
         self.video_progress.grid(
-            row=2, column=0, columnspan=2, sticky="ew", padx=10, pady=4
+            row=2, column=0, columnspan=2, sticky="ew", padx=10, pady=2
         )
         self.video_progress.set(0)
         self.speed_label = ctk.CTkLabel(
             progress_panel, text="Speed: —", anchor="w"
         )
         self.speed_label.grid(
-            row=3, column=0, sticky="w", padx=10, pady=2
+            row=3, column=0, sticky="w", padx=10, pady=1
         )
         self.counts_label = ctk.CTkLabel(
             progress_panel, text="Videos: —", anchor="e"
         )
-        self.counts_label.grid(row=3, column=1, sticky="e", padx=10, pady=2)
+        self.counts_label.grid(row=3, column=1, sticky="e", padx=10, pady=1)
         self.overall_progress = ctk.CTkProgressBar(progress_panel)
         self.overall_progress.grid(
-            row=4, column=0, columnspan=2, sticky="ew", padx=10, pady=4
+            row=4, column=0, columnspan=2, sticky="ew", padx=10, pady=2
         )
         self.overall_progress.set(0)
         self.stop_button = ctk.CTkButton(
@@ -236,7 +382,7 @@ class MainWindow(ctk.CTk):
             state="disabled",
         )
         self.stop_button.grid(
-            row=5, column=0, sticky="w", padx=10, pady=(4, 10)
+            row=5, column=0, sticky="w", padx=10, pady=(2, 6)
         )
         self.retry_button = ctk.CTkButton(
             progress_panel,
@@ -246,25 +392,25 @@ class MainWindow(ctk.CTk):
             state="disabled",
         )
         self.retry_button.grid(
-            row=5, column=1, sticky="e", padx=10, pady=(4, 10)
+            row=5, column=1, sticky="e", padx=10, pady=(2, 6)
         )
 
         # Error log and status bar.
         errors_panel = ctk.CTkFrame(self)
-        errors_panel.grid(row=4, column=0, sticky="ew", padx=12, pady=(0, 6))
+        errors_panel.grid(row=4, column=0, sticky="ew", padx=12, pady=(0, 4))
         errors_panel.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(errors_panel, text="Errors", anchor="w").grid(
-            row=0, column=0, sticky="w", padx=10, pady=(6, 0)
+            row=0, column=0, sticky="w", padx=10, pady=(4, 0)
         )
-        self.error_textbox = ctk.CTkTextbox(errors_panel, height=70)
+        self.error_textbox = ctk.CTkTextbox(errors_panel, height=42)
         self.error_textbox.grid(
-            row=1, column=0, sticky="ew", padx=10, pady=(2, 8)
+            row=1, column=0, sticky="ew", padx=10, pady=(0, 4)
         )
         self.status_label = ctk.CTkLabel(
             self, text="Ready", anchor="w"
         )
         self.status_label.grid(
-            row=5, column=0, sticky="ew", padx=14, pady=(0, 10)
+            row=5, column=0, sticky="ew", padx=14, pady=(0, 6)
         )
 
     # ------------------------------------------------------------------
@@ -321,6 +467,7 @@ class MainWindow(ctk.CTk):
         try:
             self.settings.geometry = self.geometry()
             self.settings.sort_desc = self.sort_desc
+            self.settings.player_width = self._player_width
             self.settings.save()
         except Exception:
             pass
@@ -332,6 +479,14 @@ class MainWindow(ctk.CTk):
         self.destroy()
 
     def destroy(self) -> None:
+        if self._player_poll_job is not None:
+            try:
+                self.after_cancel(self._player_poll_job)
+            except Exception:
+                pass
+            self._player_poll_job = None
+        if self.video_player is not None:
+            self.video_player.shutdown()
         super().destroy()
         # Collect Tk widget cycles on the UI thread; garbage-collecting Tk
         # font objects from a worker thread can block that worker.
@@ -370,10 +525,10 @@ class MainWindow(ctk.CTk):
 
     @staticmethod
     def _channel_column_width(column: int) -> int:
-        return {0: 120, 1: 150, 2: 72, 3: 62, 4: 62}.get(column, 60)
+        return {0: 100, 1: 120, 2: 64, 3: 54, 4: 54}.get(column, 54)
 
     @staticmethod
-    def _note_preview(notes: str, max_chars: int = 26) -> str:
+    def _note_preview(notes: str, max_chars: int = 16) -> str:
         text = " ".join((notes or "").split())
         if len(text) > max_chars:
             return text[: max_chars - 1].rstrip() + "…"
@@ -454,6 +609,9 @@ class MainWindow(ctk.CTk):
             selected = (
                 self.selected_channel is not None
                 and username.lower() == self.selected_channel.lower()
+            )
+            widgets["frame"].configure(
+                fg_color=_SELECTED_COLOR if selected else _NORMAL_COLOR
             )
             widgets["name_button"].configure(
                 fg_color=_SELECTED_COLOR if selected else _NORMAL_COLOR
@@ -682,51 +840,462 @@ class MainWindow(ctk.CTk):
         )
         for video in videos:
             self._build_video_row(video)
+        self._update_video_highlights()
+
+    def _update_video_highlights(self) -> None:
+        for entry in self.video_rows:
+            video = entry["video"]
+            active = False
+            if self._playing_filepath is not None:
+                try:
+                    active = Path(video.filepath).resolve() == self._playing_filepath
+                except OSError:
+                    active = False
+            entry["row"].configure(
+                fg_color=_PLAYING_COLOR if active else _NORMAL_COLOR
+            )
+
+    @staticmethod
+    def _transcript_preview(text: str, max_chars: int = 44) -> str:
+        compact = " ".join((text or "").split())
+        if len(compact) > max_chars:
+            return compact[: max_chars - 1].rstrip() + "…"
+        return compact
 
     def _build_video_row(self, video: VideoRow) -> None:
         row = ctk.CTkFrame(self.videos_frame, fg_color="transparent")
         row.pack(fill="x", pady=2)
         filename_label = ctk.CTkLabel(
-            row, text=video.filename, anchor="w"
+            row, text=video.filename, anchor="w", height=20
         )
-        filename_label.pack(side="left", fill="x", expand=True, padx=(4, 6))
-        date_label = ctk.CTkLabel(
-            row, text=video.publication_date, width=90, anchor="center"
-        )
-        date_label.pack(side="left", padx=4)
-        size_label = ctk.CTkLabel(
-            row, text=format_file_size(video.filesize), width=75, anchor="e"
-        )
-        size_label.pack(side="left", padx=4)
-        open_button = ctk.CTkButton(
+        filename_label.pack(fill="x", padx=(4, 4))
+        preview_text = self._transcript_preview(video.transcript)
+        comment_label = ctk.CTkLabel(
             row,
-            text="Open",
+            text=preview_text or "—",
+            anchor="w",
+            height=18,
+            text_color=(
+                ("#1d4ed8", "#93c5fd")
+                if preview_text
+                else ("gray50", "gray55")
+            ),
+            cursor="hand2" if preview_text else "arrow",
+        )
+        comment_label.pack(fill="x", padx=(4, 4))
+        comment_label.bind(
+            "<Button-1>",
+            lambda _event, name=video.filename, text=video.transcript: (
+                self._show_transcript_dialog(name, text)
+            ),
+        )
+        details = ctk.CTkFrame(row, fg_color="transparent")
+        details.pack(fill="x", padx=(4, 4))
+        date_label = ctk.CTkLabel(
+            details,
+            text=video.publication_date,
+            width=80,
+            height=20,
+            anchor="w",
+        )
+        date_label.pack(side="left", padx=(0, 3))
+        size_label = ctk.CTkLabel(
+            details,
+            text=format_file_size(video.filesize),
             width=60,
+            height=20,
+            anchor="e",
+        )
+        size_label.pack(side="left", padx=(0, 3))
+        actions = ctk.CTkFrame(row, fg_color="transparent")
+        actions.pack(fill="x", padx=(4, 4))
+        play_button = ctk.CTkButton(
+            actions,
+            text="Play",
+            width=44,
+            height=24,
+            command=lambda path=video.filepath, name=video.filename: (
+                self._play_video(path, name)
+            ),
+        )
+        play_button.pack(side="left", padx=(0, 2))
+        open_button = ctk.CTkButton(
+            actions,
+            text="Open",
+            width=48,
+            height=24,
             command=lambda path=video.filepath: self.controller.open_video_file(
                 path
             ),
         )
-        open_button.pack(side="left", padx=(4, 2))
+        open_button.pack(side="left", padx=(0, 2))
         folder_button = ctk.CTkButton(
-            row,
+            actions,
             text="Folder",
-            width=64,
+            width=54,
+            height=24,
             command=lambda path=video.filepath: self.controller.open_video_folder(
                 path
             ),
         )
-        folder_button.pack(side="left", padx=(2, 2))
+        folder_button.pack(side="left", padx=(0, 2))
+        transcribe_button = ctk.CTkButton(
+            actions,
+            text="Transcribe",
+            width=76,
+            height=24,
+            command=lambda path=video.filepath: self.controller.transcribe_video(
+                path
+            ),
+        )
+        transcribe_button.pack(side="left", padx=(0, 2))
+        comments_actions = ctk.CTkFrame(row, fg_color="transparent")
+        comments_actions.pack(fill="x", padx=(4, 4))
+        get_comments_button = ctk.CTkButton(
+            comments_actions,
+            text="Get/Renew Comments",
+            width=132,
+            height=24,
+            command=lambda path=video.filepath, vid=video.video_id: (
+                self.controller.download_comments(path, vid)
+            ),
+        )
+        get_comments_button.pack(side="left", padx=(0, 2))
+        see_comments_button = None
+        if video.has_comments:
+            see_comments_button = ctk.CTkButton(
+                comments_actions,
+                text="See Comments",
+                width=100,
+                height=24,
+                command=lambda path=video.filepath, name=video.filename: (
+                    self._open_comments_for_video(path, name)
+                ),
+            )
+            see_comments_button.pack(side="left", padx=(0, 2))
         self.video_rows.append(
             {
                 "row": row,
                 "filename_label": filename_label,
+                "comment_label": comment_label,
                 "date_label": date_label,
                 "size_label": size_label,
+                "play_button": play_button,
                 "open_button": open_button,
                 "folder_button": folder_button,
+                "transcribe_button": transcribe_button,
+                "get_comments_button": get_comments_button,
+                "see_comments_button": see_comments_button,
                 "video": video,
             }
         )
+
+    def _show_transcript_dialog(self, filename: str, text: str) -> None:
+        if not text:
+            return
+        if self._transcript_dialog is not None:
+            try:
+                self._transcript_dialog.destroy()
+            except Exception:
+                pass
+        dialog = ctk.CTkToplevel(self)
+        dialog.title(f"Transcript — {filename}")
+        dialog.geometry("600x440")
+        dialog.transient(self)
+        self._transcript_dialog = dialog
+        self._transcript_dialog_text = text
+        ctk.CTkLabel(
+            dialog,
+            text=filename,
+            font=ctk.CTkFont(size=14, weight="bold"),
+            wraplength=560,
+            justify="left",
+        ).pack(padx=16, pady=(14, 4))
+        self._transcript_textbox = ctk.CTkTextbox(dialog, wrap="word")
+        self._transcript_textbox.pack(
+            fill="both", expand=True, padx=16, pady=6
+        )
+        self._transcript_textbox.insert("1.0", text)
+        self._transcript_textbox.configure(state="disabled")
+        buttons = ctk.CTkFrame(dialog, fg_color="transparent")
+        buttons.pack(pady=(4, 12))
+        self._transcript_copy_button = ctk.CTkButton(
+            buttons,
+            text="Copy",
+            width=100,
+            command=self._copy_transcript_text,
+        )
+        self._transcript_copy_button.pack(side="left", padx=4)
+        self._transcript_close_button = ctk.CTkButton(
+            buttons,
+            text="Close",
+            width=100,
+            fg_color=("gray70", "gray30"),
+            hover_color=("gray60", "gray20"),
+            command=self._close_transcript_dialog,
+        )
+        self._transcript_close_button.pack(side="left", padx=4)
+        dialog.protocol("WM_DELETE_WINDOW", self._close_transcript_dialog)
+
+    def _copy_transcript_text(self) -> None:
+        if not self._transcript_dialog_text:
+            return
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(self._transcript_dialog_text)
+            self.update_idletasks()
+            self.status_label.configure(text="Transcript copied.")
+        except Exception:
+            pass
+
+    def _close_transcript_dialog(self) -> None:
+        dialog = self._transcript_dialog
+        self._transcript_dialog = None
+        self._transcript_textbox = None
+        self._transcript_dialog_text = ""
+        if dialog is not None:
+            try:
+                dialog.destroy()
+            except Exception:
+                pass
+
+    def _open_comments_for_video(self, filepath: str, filename: str) -> None:
+        text = self.controller.read_comments(filepath)
+        if not text:
+            self.status_label.configure(
+                text=f"No comments file found for {filename}."
+            )
+            return
+        self._show_comments_dialog(filename, text)
+
+    def _show_comments_dialog(self, filename: str, text: str) -> None:
+        if not text:
+            return
+        if self._comments_dialog is not None:
+            try:
+                self._comments_dialog.destroy()
+            except Exception:
+                pass
+        dialog = ctk.CTkToplevel(self)
+        dialog.title(f"Comments — {filename}")
+        dialog.geometry("600x440")
+        dialog.transient(self)
+        self._comments_dialog = dialog
+        self._comments_dialog_text = text
+        ctk.CTkLabel(
+            dialog,
+            text=filename,
+            font=ctk.CTkFont(size=14, weight="bold"),
+            wraplength=560,
+            justify="left",
+        ).pack(padx=16, pady=(14, 4))
+        self._comments_textbox = ctk.CTkTextbox(dialog, wrap="word")
+        self._comments_textbox.pack(
+            fill="both", expand=True, padx=16, pady=6
+        )
+        self._comments_textbox.insert("1.0", text)
+        self._comments_textbox.configure(state="disabled")
+        buttons = ctk.CTkFrame(dialog, fg_color="transparent")
+        buttons.pack(pady=(4, 12))
+        self._comments_copy_button = ctk.CTkButton(
+            buttons,
+            text="Copy",
+            width=100,
+            command=self._copy_comments_text,
+        )
+        self._comments_copy_button.pack(side="left", padx=4)
+        self._comments_close_button = ctk.CTkButton(
+            buttons,
+            text="Close",
+            width=100,
+            fg_color=("gray70", "gray30"),
+            hover_color=("gray60", "gray20"),
+            command=self._close_comments_dialog,
+        )
+        self._comments_close_button.pack(side="left", padx=4)
+        dialog.protocol("WM_DELETE_WINDOW", self._close_comments_dialog)
+
+    def _copy_comments_text(self) -> None:
+        if not self._comments_dialog_text:
+            return
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(self._comments_dialog_text)
+            self.update_idletasks()
+            self.status_label.configure(text="Comments copied.")
+        except Exception:
+            pass
+
+    def _close_comments_dialog(self) -> None:
+        dialog = self._comments_dialog
+        self._comments_dialog = None
+        self._comments_textbox = None
+        self._comments_dialog_text = ""
+        if dialog is not None:
+            try:
+                dialog.destroy()
+            except Exception:
+                pass
+
+    # ------------------------------------------------------------------
+    # Embedded video player
+    # ------------------------------------------------------------------
+    def _play_video(self, filepath: str, filename: str = "") -> None:
+        if self.video_player is None:
+            return
+        try:
+            self.video_player.play(filepath)
+        except VideoPlayerError as exc:
+            self._handle_error({"message": str(exc)})
+            self.status_label.configure(text="Cannot play video.")
+            return
+        self._player_filename = filename or Path(filepath).name
+        self._playing_filepath = Path(filepath).resolve()
+        self.player_title_label.configure(
+            text=f"Playing: {self._player_filename}"
+        )
+        self.player_play_button.configure(state="normal", text=_PAUSE_ICON)
+        self.player_stop_button.configure(state="normal")
+        self.player_slider.configure(state="normal")
+        self.player_slider.set(0)
+        self.player_time_label.configure(text="00:00 / 00:00")
+        self.status_label.configure(text=f"Playing {self._player_filename}")
+        self._update_video_highlights()
+        self._schedule_player_poll()
+
+    def _on_player_play_pause(self) -> None:
+        if self.video_player is None or not self.video_player.has_media:
+            return
+        try:
+            self.video_player.toggle_pause()
+        except VideoPlayerError as exc:
+            self._handle_error({"message": str(exc)})
+            return
+        self._update_player_controls()
+        self._schedule_player_poll()
+
+    def _on_player_stop(self) -> None:
+        if self.video_player is None:
+            return
+        self.video_player.stop()
+        self._update_player_controls()
+
+    def _schedule_player_poll(self) -> None:
+        if self._player_poll_job is None:
+            self._player_poll_job = self.after(250, self._poll_player)
+
+    def _poll_player(self) -> None:
+        self._player_poll_job = None
+        if self.video_player is None or not self.video_player.has_media:
+            return
+        if self.video_player.has_error():
+            self.status_label.configure(
+                text=f"Playback failed: {self._player_filename}"
+            )
+        self._update_player_controls()
+        self._schedule_player_poll()
+
+    def _update_player_controls(self) -> None:
+        if self.video_player is None or not self.video_player.has_media:
+            return
+        playing = self.video_player.is_playing()
+        self.player_play_button.configure(
+            state="normal", text=_PAUSE_ICON if playing else _PLAY_ICON
+        )
+        self.player_stop_button.configure(state="normal")
+        current = self.video_player.get_time()
+        length = self.video_player.get_length()
+        self.player_time_label.configure(
+            text=(
+                f"{format_playback_time(current)} / "
+                f"{format_playback_time(length)}"
+            )
+        )
+        if not self._player_slider_dragging:
+            if length > 0:
+                fraction = max(0.0, min(1.0, current / length))
+                self.player_slider.set(fraction * 1000.0)
+            else:
+                self.player_slider.set(0)
+
+    def _on_player_seek(self, value: float) -> None:
+        if self.video_player is None or not self.video_player.has_media:
+            return
+        length = self.video_player.get_length()
+        if length <= 0:
+            return
+        target_ms = int(length * max(0.0, min(1.0, float(value) / 1000.0)))
+        try:
+            self.video_player.seek(target_ms)
+        except VideoPlayerError as exc:
+            self._handle_error({"message": str(exc)})
+            return
+        self.player_time_label.configure(
+            text=(
+                f"{format_playback_time(target_ms)} / "
+                f"{format_playback_time(length)}"
+            )
+        )
+        self._schedule_player_poll()
+
+    def _on_seek_press(self, _event: Any) -> None:
+        self._player_slider_dragging = True
+
+    def _on_seek_release(self, _event: Any) -> None:
+        self._player_slider_dragging = False
+
+    # ------------------------------------------------------------------
+    # Resizable player / videos list divider
+    # ------------------------------------------------------------------
+    def _max_player_width(self) -> int:
+        try:
+            panel_width = int(self.videos_panel.winfo_width())
+        except Exception:
+            panel_width = 0
+        if panel_width <= 100:
+            return 1200
+        available = (
+            panel_width
+            - _MIN_VIDEOS_LIST_WIDTH
+            - _DIVIDER_COLUMN_WIDTH
+            - _PANEL_PADDING_ALLOWANCE
+        )
+        return max(_MIN_PLAYER_WIDTH, available)
+
+    def _set_player_width(self, width: int) -> None:
+        max_width = self._max_player_width()
+        clamped = max(
+            _MIN_PLAYER_WIDTH, min(max_width, int(width))
+        )
+        if clamped == self._player_width:
+            return
+        self._player_width = clamped
+        self.videos_panel.grid_columnconfigure(2, minsize=clamped)
+        self.player_panel.configure(width=clamped)
+        self.player_title_label.configure(
+            wraplength=max(120, clamped - 24)
+        )
+
+    def _on_divider_press(self, event: Any) -> None:
+        self._divider_drag_start_x = int(getattr(event, "x_root", 0))
+        self._divider_drag_start_width = self._player_width
+
+    def _on_divider_motion(self, event: Any) -> None:
+        if self._divider_drag_start_x is None:
+            return
+        dx = int(getattr(event, "x_root", 0)) - self._divider_drag_start_x
+        self._set_player_width(self._divider_drag_start_width - dx)
+
+    def _on_divider_release(self, event: Any) -> None:
+        self._divider_drag_start_x = None
+        self.settings.player_width = self._player_width
+
+    def _on_videos_panel_configure(self, event: Any) -> None:
+        if getattr(event, "width", 0) <= 100:
+            return
+        max_width = self._max_player_width()
+        if self._player_width > max_width:
+            self._set_player_width(max_width)
 
     # ------------------------------------------------------------------
     # Download progress / errors
