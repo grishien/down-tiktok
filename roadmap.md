@@ -95,16 +95,16 @@ Implement the downloading functionality independently of the UI.
 
 Implement persistent archive management.
 
-- [ ] Create SQLite database and initialization logic.
-- [ ] Implement channel records.
-- [ ] Implement video records with metadata and download status.
-- [ ] Implement channel and video CRUD operations.
-- [ ] Implement filesystem scanning of the entire `media/` directory.
-- [ ] Detect existing channels and video files independently of the database.
-- [ ] Reconcile database records with actual filesystem contents.
-- [ ] Recover archive state after database loss or inconsistency.
-- [ ] Calculate channel video counts and total storage size.
-- [ ] Support channels added manually by placing folders inside `media/`.
+- [x] Create SQLite database and initialization logic.
+- [x] Implement channel records.
+- [x] Implement video records with metadata and download status.
+- [x] Implement channel and video CRUD operations.
+- [x] Implement filesystem scanning of the entire `media/` directory.
+- [x] Detect existing channels and video files independently of the database.
+- [x] Reconcile database records with actual filesystem contents.
+- [x] Recover archive state after database loss or inconsistency.
+- [x] Calculate channel video counts and total storage size.
+- [x] Support channels added manually by placing folders inside `media/`.
 
 **Commit:** `feat: implement local archive management`
 
