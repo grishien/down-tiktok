@@ -76,18 +76,18 @@ Rules:
 
 Implement the downloading functionality independently of the UI.
 
-- [ ] Create a yt-dlp integration module.
-- [ ] Implement TikTok profile URL normalization (`@username` or full URL).
-- [ ] Implement channel metadata extraction.
-- [ ] Implement video metadata extraction (ID, title, caption, upload timestamp, duration, URL).
-- [ ] Implement video downloading.
-- [ ] Implement filename generation using the specified convention.
-- [ ] Implement filesystem-safe filename sanitization.
-- [ ] Implement channel-specific storage directories.
-- [ ] Implement download archive / duplicate prevention using video IDs.
-- [ ] Implement download resumption and retry handling.
-- [ ] Expose download progress information and download events.
-- [ ] Handle unavailable, deleted, private, and inaccessible videos gracefully.
+- [x] Create a yt-dlp integration module.
+- [x] Implement TikTok profile URL normalization (`@username` or full URL).
+- [x] Implement channel metadata extraction.
+- [x] Implement video metadata extraction (ID, title, caption, upload timestamp, duration, URL).
+- [x] Implement video downloading.
+- [x] Implement filename generation using the specified convention.
+- [x] Implement filesystem-safe filename sanitization.
+- [x] Implement channel-specific storage directories.
+- [x] Implement download archive / duplicate prevention using video IDs.
+- [x] Implement download resumption and retry handling.
+- [x] Expose download progress information and download events.
+- [x] Handle unavailable, deleted, private, and inaccessible videos gracefully.
 
 **Commit:** `feat: implement TikTok download engine`
 
