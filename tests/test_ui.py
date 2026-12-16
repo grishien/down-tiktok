@@ -182,6 +182,42 @@ def wait_until(window: MainWindow, predicate, timeout=5.0, message="condition"):
         raise AssertionError(f"Timed out waiting for {message}")
 
 
+def video_action_labels(window: MainWindow, video):
+    menu = window._build_video_actions_menu(video)
+    labels = []
+    try:
+        end = menu.index("end")
+        if end is not None:
+            for index in range(end + 1):
+                try:
+                    label = menu.entrycget(index, "label")
+                except Exception:
+                    continue
+                if label:
+                    labels.append(label)
+    finally:
+        menu.destroy()
+    return labels
+
+
+def invoke_video_action(window: MainWindow, video, label: str):
+    menu = window._build_video_actions_menu(video)
+    try:
+        end = menu.index("end")
+        if end is not None:
+            for index in range(end + 1):
+                try:
+                    entry_label = menu.entrycget(index, "label")
+                except Exception:
+                    continue
+                if entry_label == label:
+                    menu.invoke(index)
+                    return
+    finally:
+        menu.destroy()
+    raise AssertionError(f"Video action not found: {label}")
+
+
 class UITestBase(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="tt_phase4_"))
@@ -826,8 +862,10 @@ class TranscriptionUITests(UITestBase):
         self.controller.transcriber = fake
         row = self.window.video_rows[0]
         self.assertEqual(row["comment_label"].cget("text"), "—")
-        self.assertIn("transcribe_button", row)
-        row["transcribe_button"].invoke()
+        self.assertIn("more_button", row)
+        self.assertNotIn("transcribe_button", row)
+        self.assertIn("Transcribe", video_action_labels(self.window, row["video"]))
+        invoke_video_action(self.window, row["video"], "Transcribe")
         txt_path = video_path.with_suffix(".txt")
         wait_until(
             self.window,
@@ -881,7 +919,9 @@ class TranscriptionUITests(UITestBase):
         self.select("alice")
         fake = FakeTranscriber(error=TranscriberError("bad media"))
         self.controller.transcriber = fake
-        self.window.video_rows[0]["transcribe_button"].invoke()
+        invoke_video_action(
+            self.window, self.window.video_rows[0]["video"], "Transcribe"
+        )
         wait_until(
             self.window,
             lambda: "Transcription failed for 2026-12-15-sample-topic-111.mp4"
@@ -929,7 +969,10 @@ class CommentsUITests(UITestBase):
         )
         self.start_ready()
         self.select("alice")
-        self.assertIsNone(self.window.video_rows[0]["see_comments_button"])
+        row = self.window.video_rows[0]
+        self.assertNotIn(
+            "See Comments", video_action_labels(self.window, row["video"])
+        )
         fake = FakeCommentsClient(
             [
                 TikTokComment(
@@ -941,7 +984,7 @@ class CommentsUITests(UITestBase):
             ]
         )
         self.controller.comments_client = fake
-        self.window.video_rows[0]["get_comments_button"].invoke()
+        invoke_video_action(self.window, row["video"], "Get/Renew Comments")
         comments_path = video_path.with_name(
             video_path.stem + "_comments.txt"
         )
@@ -951,7 +994,10 @@ class CommentsUITests(UITestBase):
             and self.window.status_label.cget("text")
             == "Comments saved for 2026-12-15-sample-topic-111.mp4"
             and self.window.video_rows
-            and self.window.video_rows[0]["see_comments_button"] is not None,
+            and "See Comments"
+            in video_action_labels(
+                self.window, self.window.video_rows[0]["video"]
+            ),
             message="comments downloaded",
         )
         self.assertEqual(fake.calls, ["111"])
@@ -959,7 +1005,9 @@ class CommentsUITests(UITestBase):
             comments_path.read_text(encoding="utf-8").strip(),
             "Alice (@alice) [3 likes]: Nice video",
         )
-        self.window.video_rows[0]["see_comments_button"].invoke()
+        invoke_video_action(
+            self.window, self.window.video_rows[0]["video"], "See Comments"
+        )
         self.assertIsNotNone(self.window._comments_dialog)
         self.assertEqual(
             self.window._comments_textbox.get("1.0", "end-1c"),
@@ -979,7 +1027,9 @@ class CommentsUITests(UITestBase):
                 comment_id="c2", author="Bob", text="Updated comment"
             )
         ]
-        self.window.video_rows[0]["get_comments_button"].invoke()
+        invoke_video_action(
+            self.window, self.window.video_rows[0]["video"], "Get/Renew Comments"
+        )
         wait_until(
             self.window,
             lambda: comments_path.read_text(encoding="utf-8").strip()
@@ -995,7 +1045,9 @@ class CommentsUITests(UITestBase):
         self.select("alice")
         fake = FakeCommentsClient(error=CommentsError("network failed"))
         self.controller.comments_client = fake
-        self.window.video_rows[0]["get_comments_button"].invoke()
+        invoke_video_action(
+            self.window, self.window.video_rows[0]["video"], "Get/Renew Comments"
+        )
         wait_until(
             self.window,
             lambda: "Comments download failed for 2026-12-15-sample-topic-111.mp4"
@@ -1006,7 +1058,10 @@ class CommentsUITests(UITestBase):
             video_path.stem + "_comments.txt"
         )
         self.assertFalse(comments_path.exists())
-        self.assertIsNone(self.window.video_rows[0]["see_comments_button"])
+        self.assertNotIn(
+            "See Comments",
+            video_action_labels(self.window, self.window.video_rows[0]["video"]),
+        )
         self.assertEqual(self.window.retry_button.cget("state"), "normal")
 
         fake.error = None
@@ -1017,7 +1072,10 @@ class CommentsUITests(UITestBase):
             lambda: comments_path.is_file()
             and self.window.status_label.cget("text")
             == "Comments saved for 2026-12-15-sample-topic-111.mp4"
-            and self.window.video_rows[0]["see_comments_button"] is not None,
+            and "See Comments"
+            in video_action_labels(
+                self.window, self.window.video_rows[0]["video"]
+            ),
             message="comments retry succeeded",
         )
         self.assertEqual(
@@ -1033,7 +1091,9 @@ class CommentsUITests(UITestBase):
         self.start_ready()
         self.select("alice")
         self.controller.comments_client = FakeCommentsClient(comments=[])
-        self.window.video_rows[0]["get_comments_button"].invoke()
+        invoke_video_action(
+            self.window, self.window.video_rows[0]["video"], "Get/Renew Comments"
+        )
         wait_until(
             self.window,
             lambda: self.window.status_label.cget("text")
@@ -1041,7 +1101,10 @@ class CommentsUITests(UITestBase):
             message="no comments status",
         )
         self.assertFalse(video_path.with_name(video_path.stem + "_comments.txt").exists())
-        self.assertIsNone(self.window.video_rows[0]["see_comments_button"])
+        self.assertNotIn(
+            "See Comments",
+            video_action_labels(self.window, self.window.video_rows[0]["video"]),
+        )
 
 
 class ChannelContentsTests(UITestBase):
@@ -1102,9 +1165,9 @@ class ChannelContentsTests(UITestBase):
             self.controller.get_videos("alice", sort_desc=False)[0].sort_key,
         )
         second_row = self.window.video_rows[0]
-        second_row["open_button"].invoke()
+        invoke_video_action(self.window, second_row["video"], "Open")
         self.assertEqual(self.opened_paths[-1], str(second.resolve()))
-        second_row["folder_button"].invoke()
+        invoke_video_action(self.window, second_row["video"], "Folder")
         self.assertEqual(self.opened_paths[-1], str((self.media / "alice").resolve()))
 
         self.select("bob")

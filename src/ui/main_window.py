@@ -64,6 +64,7 @@ class MainWindow(ctk.CTk):
         self._comments_dialog: Optional[ctk.CTkToplevel] = None
         self._comments_textbox: Optional[ctk.CTkTextbox] = None
         self._comments_dialog_text = ""
+        self._video_actions_menu: Optional[tk.Menu] = None
         self._player_poll_job: Optional[str] = None
         self._player_filename = ""
         self._playing_filepath: Optional[Path] = None
@@ -919,60 +920,19 @@ class MainWindow(ctk.CTk):
             ),
         )
         play_button.pack(side="left", padx=(0, 2))
-        open_button = ctk.CTkButton(
+        more_button = ctk.CTkButton(
             actions,
-            text="Open",
-            width=48,
+            text="More ▾",
+            width=70,
             height=24,
-            command=lambda path=video.filepath: self.controller.open_video_file(
-                path
-            ),
+            command=lambda: None,
         )
-        open_button.pack(side="left", padx=(0, 2))
-        folder_button = ctk.CTkButton(
-            actions,
-            text="Folder",
-            width=54,
-            height=24,
-            command=lambda path=video.filepath: self.controller.open_video_folder(
-                path
-            ),
-        )
-        folder_button.pack(side="left", padx=(0, 2))
-        transcribe_button = ctk.CTkButton(
-            actions,
-            text="Transcribe",
-            width=76,
-            height=24,
-            command=lambda path=video.filepath: self.controller.transcribe_video(
-                path
-            ),
-        )
-        transcribe_button.pack(side="left", padx=(0, 2))
-        comments_actions = ctk.CTkFrame(row, fg_color="transparent")
-        comments_actions.pack(fill="x", padx=(4, 4))
-        get_comments_button = ctk.CTkButton(
-            comments_actions,
-            text="Get/Renew Comments",
-            width=132,
-            height=24,
-            command=lambda path=video.filepath, vid=video.video_id: (
-                self.controller.download_comments(path, vid)
-            ),
-        )
-        get_comments_button.pack(side="left", padx=(0, 2))
-        see_comments_button = None
-        if video.has_comments:
-            see_comments_button = ctk.CTkButton(
-                comments_actions,
-                text="See Comments",
-                width=100,
-                height=24,
-                command=lambda path=video.filepath, name=video.filename: (
-                    self._open_comments_for_video(path, name)
-                ),
+        more_button.configure(
+            command=lambda btn=more_button, vid=video: (
+                self._show_video_actions_menu(vid, btn)
             )
-            see_comments_button.pack(side="left", padx=(0, 2))
+        )
+        more_button.pack(side="left", padx=(0, 2))
         self.video_rows.append(
             {
                 "row": row,
@@ -981,14 +941,73 @@ class MainWindow(ctk.CTk):
                 "date_label": date_label,
                 "size_label": size_label,
                 "play_button": play_button,
-                "open_button": open_button,
-                "folder_button": folder_button,
-                "transcribe_button": transcribe_button,
-                "get_comments_button": get_comments_button,
-                "see_comments_button": see_comments_button,
+                "more_button": more_button,
                 "video": video,
             }
         )
+
+    def _build_video_actions_menu(self, video: VideoRow) -> tk.Menu:
+        dark = ctk.get_appearance_mode().lower() == "dark"
+        menu = tk.Menu(
+            self,
+            tearoff=0,
+            bg="#2b2b2b" if dark else "#f9fafb",
+            fg="#ffffff" if dark else "#111827",
+            activebackground="#1f6aa5",
+            activeforeground="#ffffff",
+            bd=0,
+        )
+        menu.add_command(
+            label="Open",
+            command=lambda path=video.filepath: self.controller.open_video_file(
+                path
+            ),
+        )
+        menu.add_command(
+            label="Folder",
+            command=lambda path=video.filepath: self.controller.open_video_folder(
+                path
+            ),
+        )
+        menu.add_separator()
+        menu.add_command(
+            label="Transcribe",
+            command=lambda path=video.filepath: self.controller.transcribe_video(
+                path
+            ),
+        )
+        menu.add_command(
+            label="Get/Renew Comments",
+            command=lambda path=video.filepath, vid=video.video_id: (
+                self.controller.download_comments(path, vid)
+            ),
+        )
+        if video.has_comments:
+            menu.add_command(
+                label="See Comments",
+                command=lambda path=video.filepath, name=video.filename: (
+                    self._open_comments_for_video(path, name)
+                ),
+            )
+        return menu
+
+    def _show_video_actions_menu(self, video: VideoRow, button) -> None:
+        if self._video_actions_menu is not None:
+            try:
+                self._video_actions_menu.destroy()
+            except Exception:
+                pass
+        menu = self._build_video_actions_menu(video)
+        self._video_actions_menu = menu
+        try:
+            x = button.winfo_rootx()
+            y = button.winfo_rooty() + button.winfo_height()
+            menu.tk_popup(x, y)
+        finally:
+            try:
+                menu.grab_release()
+            except Exception:
+                pass
 
     def _show_transcript_dialog(self, filename: str, text: str) -> None:
         if not text:
