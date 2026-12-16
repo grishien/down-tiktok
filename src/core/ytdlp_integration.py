@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 import yt_dlp
 
 from .errors import DownloadFailedError, VideoAccessError
-from .models import ChannelMetadata, VideoMetadata
+from .models import ChannelMetadata, ChannelScan, VideoMetadata
 from .urls import TIKTOK_PROFILE_BASE, extract_username
 
 Logger = Any
+
+_VIDEO_ID_IN_URL_RE = re.compile(r"/video/([^/?#]+)")
 
 
 def classify_error_message(message: str) -> str:
@@ -197,6 +200,121 @@ class YTDLPClient:
                 seen.add(candidate)
                 urls.append(str(candidate))
         return urls
+
+    def scan_channel_videos(self, profile_url: str) -> ChannelScan:
+        """Scan a channel's available videos without downloading any video data."""
+        opts = self._base_options()
+        opts["extract_flat"] = True
+        try:
+            with self._ydl_factory(opts) as ydl:
+                info = ydl.extract_info(profile_url, download=False)
+        except Exception as exc:
+            raise _wrap_ytdlp_error(exc) from exc
+        if not isinstance(info, dict):
+            raise DownloadFailedError(f"No channel metadata returned for {profile_url}")
+        return self._map_channel_scan(info, profile_url)
+
+    def _map_channel_scan(self, info: dict[str, Any], profile_url: str) -> ChannelScan:
+        try:
+            fallback_username = extract_username(profile_url)
+        except ValueError:
+            fallback_username = _first_present(info, "uploader_id", "unique_id", "id")
+        username = (
+            _first_present(info, "uploader_id", "unique_id", "channel_id", "id")
+            or fallback_username
+            or "unknown"
+        )
+        username = str(username).lstrip("@")
+        declared_count = _normalize_optional_int(
+            _first_present(info, "playlist_count", "video_count")
+        )
+
+        raw_entries = info.get("entries")
+        if raw_entries is None:
+            entries: list[Any] = []
+        elif isinstance(raw_entries, list):
+            entries = raw_entries
+        else:
+            try:
+                entries = list(raw_entries)
+            except Exception as exc:
+                return ChannelScan(
+                    username=username,
+                    profile_url=profile_url,
+                    declared_video_count=declared_count,
+                    complete=False,
+                    error=f"Incomplete channel scan: {exc}",
+                )
+
+        video_ids: list[str] = []
+        video_urls: dict[str, str] = {}
+        unparseable = 0
+        for entry in entries:
+            video_id: Optional[str] = None
+            candidate_url: Optional[str] = None
+            entry_username: Optional[str] = None
+            if isinstance(entry, str):
+                text = entry.strip()
+                if text.startswith("http"):
+                    candidate_url = text
+                    match = _VIDEO_ID_IN_URL_RE.search(text)
+                    if match:
+                        video_id = match.group(1)
+                elif text:
+                    video_id = text
+            elif isinstance(entry, dict):
+                raw_id = _first_present(entry, "id")
+                if raw_id is not None:
+                    video_id = str(raw_id)
+                candidate = _first_present(entry, "webpage_url", "url")
+                if isinstance(candidate, str) and candidate.startswith("http"):
+                    candidate_url = candidate
+                    if not video_id:
+                        match = _VIDEO_ID_IN_URL_RE.search(candidate)
+                        if match:
+                            video_id = match.group(1)
+                elif candidate is not None and not video_id:
+                    text = str(candidate)
+                    match = _VIDEO_ID_IN_URL_RE.search(text)
+                    video_id = match.group(1) if match else text
+                raw_username = _first_present(
+                    entry, "uploader_id", "channel", "uploader"
+                )
+                if raw_username:
+                    entry_username = str(raw_username).lstrip("@")
+
+            if not video_id:
+                unparseable += 1
+                continue
+            if not candidate_url:
+                url_username = entry_username or username
+                candidate_url = (
+                    f"{TIKTOK_PROFILE_BASE}/@{url_username}/video/{video_id}"
+                )
+            if video_id not in video_urls:
+                video_ids.append(video_id)
+                video_urls[video_id] = candidate_url
+
+        complete = True
+        error: Optional[str] = None
+        if unparseable:
+            complete = False
+            error = f"Incomplete channel scan: {unparseable} entries could not be read"
+        elif declared_count is not None and len(video_ids) < declared_count:
+            complete = False
+            error = (
+                "Incomplete channel scan: retrieved "
+                f"{len(video_ids)} of {declared_count} videos"
+            )
+        return ChannelScan(
+            username=username,
+            profile_url=profile_url,
+            video_ids=video_ids,
+            video_urls=video_urls,
+            declared_video_count=declared_count,
+            complete=complete,
+            error=error,
+        )
 
     def download_video(
         self,

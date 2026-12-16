@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from .models import ChannelRecord, ChannelStats, DownloadStatus, VideoRecord
+from .models import ChannelRecord, ChannelStats, DownloadStatus, ScanStatus, VideoRecord
 
 DEFAULT_DB_PATH = Path("data") / "archive.db"
 
@@ -22,7 +22,12 @@ CREATE TABLE IF NOT EXISTS channels (
     description TEXT NOT NULL DEFAULT '',
     follower_count INTEGER,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    last_scan_at TEXT,
+    last_scan_attempt_at TEXT,
+    last_scan_status TEXT NOT NULL DEFAULT 'never',
+    last_scan_error TEXT NOT NULL DEFAULT '',
+    new_video_count INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS videos (
@@ -54,6 +59,19 @@ _CHANNEL_UPDATABLE = {
     "profile_url",
     "description",
     "follower_count",
+    "last_scan_at",
+    "last_scan_attempt_at",
+    "last_scan_status",
+    "last_scan_error",
+    "new_video_count",
+}
+
+_CHANNEL_MIGRATION_COLUMNS = {
+    "last_scan_at": "TEXT",
+    "last_scan_attempt_at": "TEXT",
+    "last_scan_status": "TEXT NOT NULL DEFAULT 'never'",
+    "last_scan_error": "TEXT NOT NULL DEFAULT ''",
+    "new_video_count": "INTEGER NOT NULL DEFAULT 0",
 }
 
 _VIDEO_UPDATABLE = {
@@ -107,6 +125,7 @@ class ArchiveDatabase:
             try:
                 self._conn = self._open()
                 self._conn.executescript(_SCHEMA)
+                self._migrate_schema()
                 self._conn.commit()
             except sqlite3.DatabaseError:
                 if self._conn is not None:
@@ -118,7 +137,20 @@ class ArchiveDatabase:
                 os.replace(self.path, backup)
                 self._conn = self._open()
                 self._conn.executescript(_SCHEMA)
+                self._migrate_schema()
                 self._conn.commit()
+
+    def _migrate_schema(self) -> None:
+        """Add scan-state columns to databases created by earlier phases."""
+        existing = {
+            row["name"]
+            for row in self.connection.execute("PRAGMA table_info(channels)").fetchall()
+        }
+        for column, definition in _CHANNEL_MIGRATION_COLUMNS.items():
+            if column not in existing:
+                self.connection.execute(
+                    f"ALTER TABLE channels ADD COLUMN {column} {definition}"
+                )
 
     def close(self) -> None:
         with self._lock:
@@ -175,6 +207,11 @@ class ArchiveDatabase:
             follower_count=follower_count,
             created_at=now,
             updated_at=now,
+            last_scan_at=None,
+            last_scan_attempt_at=None,
+            last_scan_status=ScanStatus.NEVER.value,
+            last_scan_error="",
+            new_video_count=0,
         )
 
     def get_channel(self, channel_id: int) -> Optional[ChannelRecord]:

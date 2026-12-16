@@ -17,6 +17,15 @@ class DownloadStatus(str, Enum):
     MISSING = "missing"
 
 
+class ScanStatus(str, Enum):
+    """Persisted outcome of the most recent remote channel scan."""
+
+    NEVER = "never"
+    OK = "ok"
+    INCOMPLETE = "incomplete"
+    FAILED = "failed"
+
+
 @dataclass
 class ChannelRecord:
     id: Optional[int]
@@ -27,6 +36,11 @@ class ChannelRecord:
     follower_count: Optional[int] = None
     created_at: str = ""
     updated_at: str = ""
+    last_scan_at: Optional[str] = None
+    last_scan_attempt_at: Optional[str] = None
+    last_scan_status: str = ScanStatus.NEVER.value
+    last_scan_error: str = ""
+    new_video_count: int = 0
 
     @classmethod
     def from_row(cls, row: Any) -> "ChannelRecord":
@@ -39,6 +53,11 @@ class ChannelRecord:
             follower_count=row["follower_count"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
+            last_scan_at=row["last_scan_at"],
+            last_scan_attempt_at=row["last_scan_attempt_at"],
+            last_scan_status=row["last_scan_status"],
+            last_scan_error=row["last_scan_error"],
+            new_video_count=int(row["new_video_count"]),
         )
 
 

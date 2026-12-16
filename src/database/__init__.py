@@ -2,7 +2,7 @@
 
 from .db import ArchiveDatabase, DEFAULT_DB_PATH
 from .manager import ArchiveManager, ReconcileResult
-from .models import ChannelRecord, ChannelStats, DownloadStatus, VideoRecord
+from .models import ChannelRecord, ChannelStats, DownloadStatus, ScanStatus, VideoRecord
 from .scanner import (
     VIDEO_EXTENSIONS,
     ParsedVideoFilename,
@@ -25,6 +25,7 @@ __all__ = [
     "ScanResult",
     "ScannedChannel",
     "ScannedVideo",
+    "ScanStatus",
     "VIDEO_EXTENSIONS",
     "VideoRecord",
     "parse_video_filename",

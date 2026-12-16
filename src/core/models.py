@@ -29,6 +29,19 @@ class ChannelMetadata:
     video_count: Optional[int] = None
 
 
+@dataclass
+class ChannelScan:
+    """Metadata-only scan of the videos currently available for a channel."""
+
+    username: str
+    profile_url: str = ""
+    video_ids: list[str] = field(default_factory=list)
+    video_urls: dict[str, str] = field(default_factory=dict)
+    declared_video_count: Optional[int] = None
+    complete: bool = True
+    error: Optional[str] = None
+
+
 class DownloadEventType(str, Enum):
     CHANNEL_STARTED = "channel_started"
     CHANNEL_COMPLETED = "channel_completed"

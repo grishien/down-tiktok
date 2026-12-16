@@ -13,6 +13,7 @@ from .filenames import (
 from .models import (
     ChannelDownloadResult,
     ChannelMetadata,
+    ChannelScan,
     DownloadEvent,
     DownloadEventType,
     DownloadProgress,
@@ -25,10 +26,21 @@ from .urls import (
     normalize_profile_url,
 )
 from .ytdlp_integration import YTDLPClient, classify_error_message
+from .sync import (
+    ArchiveSynchronizer,
+    ChannelSyncResult,
+    ChannelSyncState,
+    ChannelUpdateResult,
+)
 
 __all__ = [
+    "ArchiveSynchronizer",
     "ChannelDownloadResult",
     "ChannelMetadata",
+    "ChannelScan",
+    "ChannelSyncResult",
+    "ChannelSyncState",
+    "ChannelUpdateResult",
     "DownloadArchive",
     "DownloadEvent",
     "DownloadEventType",

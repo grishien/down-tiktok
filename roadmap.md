@@ -112,17 +112,17 @@ Implement persistent archive management.
 
 Implement incremental archive updates.
 
-- [ ] Implement metadata-only channel scanning without downloading video files.
-- [ ] Retrieve the currently available video IDs for a channel.
-- [ ] Compare remote video IDs against locally downloaded video IDs.
-- [ ] Calculate the number of new videos.
-- [ ] Store the last successful scan timestamp.
-- [ ] Implement manual channel refresh.
-- [ ] Implement refresh-all-channels.
-- [ ] Display new-video counts for existing channels.
-- [ ] Implement incremental downloading of missing videos.
-- [ ] Ensure existing videos are never downloaded again unnecessarily.
-- [ ] Handle incomplete scans and temporary TikTok failures without incorrectly marking a channel as up to date.
+- [x] Implement metadata-only channel scanning without downloading video files.
+- [x] Retrieve the currently available video IDs for a channel.
+- [x] Compare remote video IDs against locally downloaded video IDs.
+- [x] Calculate the number of new videos.
+- [x] Store the last successful scan timestamp.
+- [x] Implement manual channel refresh.
+- [x] Implement refresh-all-channels.
+- [x] Display new-video counts for existing channels.
+- [x] Implement incremental downloading of missing videos.
+- [x] Ensure existing videos are never downloaded again unnecessarily.
+- [x] Handle incomplete scans and temporary TikTok failures without incorrectly marking a channel as up to date.
 
 **Commit:** `feat: implement incremental synchronization`
 
