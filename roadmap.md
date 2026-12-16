@@ -1,0 +1,206 @@
+# TikTok Archive — Roadmap
+
+## Project Goal
+
+Build a Windows desktop application for downloading, organizing, and managing TikTok video archives.
+
+The application must support multiple TikTok channels, incremental downloads, new-video detection, download progress, and local archive browsing.
+
+### Technology Stack
+
+- Python 3.12+
+- CustomTkinter — desktop UI
+- yt-dlp — TikTok metadata extraction and downloading
+- SQLite — application metadata and download history
+- pathlib — filesystem operations
+- threading / queue — background downloads and UI updates
+
+Keep the architecture simple. No web server, JavaScript, React, Docker, or unnecessary abstractions.
+
+### Storage Structure
+
+```text
+project/
+├── app.py
+├── requirements.txt
+├── roadmap.md
+├── .gitignore
+├── media/
+│   ├── fabio_cristi/
+│   │   ├── 2026-12-15-18-32-41-topic-123456.mp4
+│   │   └── ...
+│   └── another_author/
+├── data/
+│   └── archive.db
+└── src/
+    ├── core/
+    ├── ui/
+    └── database/
+```
+
+Actual implementation may adjust the source layout if justified.
+
+### Video Filename Convention
+
+`<DATE>-<TOPIC>-<VIDEO_ID>.mp4`
+
+Rules:
+- Use publication date and time whenever available.
+- Use the video title/caption to generate TOPIC.
+- Extract the first 2–5 meaningful words.
+- Remove filesystem-invalid characters.
+- Normalize whitespace and special characters.
+- Keep filenames reasonably short.
+- If the publication timestamp is unavailable, use the available date.
+- Never invent publication times.
+- Video ID must always be included to guarantee uniqueness.
+- Preserve the original video file extension.
+
+---
+
+## Phase 0 — Project Initialization
+
+- [x] Inspect the existing project directory and environment.
+- [x] Initialize Git if not already initialized.
+- [x] Create `.gitignore` (exclude virtual environments, caches, database files where appropriate, and downloaded media).
+- [x] Create the initial project structure.
+- [x] Create `requirements.txt`.
+- [x] Create initial `README.md`.
+- [x] Ask the human whether a Git remote should be configured.
+- [x] If requested, configure the remote and verify its connection.
+- [x] Create the initial commit.
+
+**Commit:** `chore: initialize project`
+
+## Phase 1 — Core Download Engine
+
+Implement the downloading functionality independently of the UI.
+
+- [ ] Create a yt-dlp integration module.
+- [ ] Implement TikTok profile URL normalization (`@username` or full URL).
+- [ ] Implement channel metadata extraction.
+- [ ] Implement video metadata extraction (ID, title, caption, upload timestamp, duration, URL).
+- [ ] Implement video downloading.
+- [ ] Implement filename generation using the specified convention.
+- [ ] Implement filesystem-safe filename sanitization.
+- [ ] Implement channel-specific storage directories.
+- [ ] Implement download archive / duplicate prevention using video IDs.
+- [ ] Implement download resumption and retry handling.
+- [ ] Expose download progress information and download events.
+- [ ] Handle unavailable, deleted, private, and inaccessible videos gracefully.
+
+**Commit:** `feat: implement TikTok download engine`
+
+## Phase 2 — Local Archive and Database
+
+Implement persistent archive management.
+
+- [ ] Create SQLite database and initialization logic.
+- [ ] Implement channel records.
+- [ ] Implement video records with metadata and download status.
+- [ ] Implement channel and video CRUD operations.
+- [ ] Implement filesystem scanning of the entire `media/` directory.
+- [ ] Detect existing channels and video files independently of the database.
+- [ ] Reconcile database records with actual filesystem contents.
+- [ ] Recover archive state after database loss or inconsistency.
+- [ ] Calculate channel video counts and total storage size.
+- [ ] Support channels added manually by placing folders inside `media/`.
+
+**Commit:** `feat: implement local archive management`
+
+## Phase 3 — New Video Detection and Synchronization
+
+Implement incremental archive updates.
+
+- [ ] Implement metadata-only channel scanning without downloading video files.
+- [ ] Retrieve the currently available video IDs for a channel.
+- [ ] Compare remote video IDs against locally downloaded video IDs.
+- [ ] Calculate the number of new videos.
+- [ ] Store the last successful scan timestamp.
+- [ ] Implement manual channel refresh.
+- [ ] Implement refresh-all-channels.
+- [ ] Display new-video counts for existing channels.
+- [ ] Implement incremental downloading of missing videos.
+- [ ] Ensure existing videos are never downloaded again unnecessarily.
+- [ ] Handle incomplete scans and temporary TikTok failures without incorrectly marking a channel as up to date.
+
+**Commit:** `feat: implement incremental synchronization`
+
+## Phase 4 — Desktop UI
+
+Implement the main Windows desktop interface using CustomTkinter.
+
+### Main Window
+
+- [ ] Create the main application window.
+- [ ] Add a channel input field.
+- [ ] Add an Add Channel button.
+- [ ] Display all discovered channels from `media/`.
+- [ ] Display channel name, video count, and total size.
+- [ ] Display new-video indicators next to channel names.
+- [ ] Add a channel refresh action.
+- [ ] Add a refresh-all action.
+- [ ] Add a download/update action for individual channels.
+- [ ] Add a button to open the channel directory in Windows Explorer.
+- [ ] Add a channel removal action (never delete media without explicit confirmation).
+
+### Channel Contents
+
+- [ ] Display the videos belonging to the selected channel.
+- [ ] Display filename, publication date, and file size.
+- [ ] Support sorting by publication date.
+- [ ] Support opening the video file or its containing folder.
+- [ ] Display the total number of downloaded videos.
+
+### Download Progress
+
+- [ ] Display the currently downloading channel and video.
+- [ ] Display progress bars.
+- [ ] Display downloaded/total video counts when available.
+- [ ] Display download speed when available.
+- [ ] Display current video filename.
+- [ ] Implement Stop/Pause or safe cancellation of the current download.
+- [ ] Display errors and provide retry actions.
+- [ ] Ensure all downloads and metadata scans run outside the UI thread.
+- [ ] Use thread-safe event communication for UI updates.
+
+### Application State
+
+- [ ] Load archive state on application startup.
+- [ ] Automatically scan the local filesystem on startup.
+- [ ] Persist window settings where useful.
+- [ ] Handle application shutdown during active downloads safely.
+
+**Commit:** `feat: implement desktop application UI`
+
+## Phase 5 — Final Integration and Usability
+
+- [ ] Integrate all application modules.
+- [ ] Verify adding a new channel.
+- [ ] Verify downloading an entire channel.
+- [ ] Verify filename generation and uniqueness.
+- [ ] Verify incremental downloading.
+- [ ] Verify new-video indicators.
+- [ ] Verify filesystem/database reconciliation.
+- [ ] Verify application restart and recovery after interruption.
+- [ ] Verify UI responsiveness during downloads and scans.
+- [ ] Improve error messages for common TikTok access restrictions.
+- [ ] Update README with installation and usage instructions.
+- [ ] Add a Windows launcher script (`run.bat`).
+
+**Commit:** `feat: complete TikTok archive application`
+
+## Implementation Rules
+
+1. Complete phases sequentially. Do not start a phase until all its tasks are checked.
+2. Commit after every completed phase.
+3. Do not implement functionality ahead of its assigned phase.
+4. Prefer simple, maintainable Python code over abstractions.
+5. Do not introduce additional dependencies without a concrete reason.
+6. Keep the UI responsive during all background operations.
+7. The filesystem is the ultimate source of truth for downloaded media. SQLite is an index, not a replacement for actual files.
+8. Use video IDs as the primary duplicate-detection mechanism.
+9. Never delete downloaded videos automatically.
+10. Do not assume TikTok exposes complete channel history or reliable metadata. Handle unavailable information gracefully.
+11. Do not modify completed phases without a concrete reason.
+12. Keep `roadmap.md` updated as tasks are completed.

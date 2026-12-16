@@ -1,0 +1,21 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python caches and build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Downloaded media
+media/*
+!media/.gitkeep
+
+# SQLite database files
+data/*.db
+data/*.db-*
+!data/.gitkeep
