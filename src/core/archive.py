@@ -61,6 +61,16 @@ class DownloadArchive:
             self.save()
             return True
 
+    def remove(self, video_id: str) -> bool:
+        """Remove a video ID; return True if it was present."""
+        with self._lock:
+            key = str(video_id)
+            if key not in self._ids:
+                return False
+            self._ids.discard(key)
+            self.save()
+            return True
+
     def update(self, video_ids: Iterable[str]) -> int:
         with self._lock:
             added = 0

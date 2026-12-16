@@ -216,28 +216,31 @@ class TikTokDownloader:
 
         if self.archive.contains(video.id):
             existing = self._find_existing_file(channel_dir, video.id)
-            filename = existing.name if existing else None
-            self._emit(
-                DownloadEvent(
-                    event_type=DownloadEventType.SKIPPED,
+            if existing is not None:
+                self._emit(
+                    DownloadEvent(
+                        event_type=DownloadEventType.SKIPPED,
+                        video_id=video.id,
+                        url=video.url,
+                        channel=channel_name,
+                        filename=existing.name,
+                        filepath=str(existing),
+                        message="Video is already in the download archive",
+                        reason="already_downloaded",
+                    )
+                )
+                return DownloadResult(
                     video_id=video.id,
                     url=video.url,
+                    status="skipped",
+                    filename=existing.name,
+                    filepath=str(existing),
                     channel=channel_name,
-                    filename=filename,
-                    filepath=str(existing) if existing else None,
-                    message="Video is already in the download archive",
                     reason="already_downloaded",
                 )
-            )
-            return DownloadResult(
-                video_id=video.id,
-                url=video.url,
-                status="skipped",
-                filename=filename,
-                filepath=str(existing) if existing else None,
-                channel=channel_name,
-                reason="already_downloaded",
-            )
+            # The filesystem is the source of truth: the archived file is
+            # gone, so forget the stale archive entry and download it again.
+            self.archive.remove(video.id)
 
         existing = self._find_existing_file(channel_dir, video.id)
         if existing is not None:

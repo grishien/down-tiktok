@@ -65,6 +65,56 @@ def classify_error_message(message: str) -> str:
     return "unavailable"
 
 
+def friendly_access_error_message(reason: str, detail: str = "") -> str:
+    """Return a clear, user-facing message for common TikTok restrictions."""
+    text = (detail or "").lower()
+    if reason == "private":
+        return "This TikTok video is private and cannot be downloaded."
+    if reason == "deleted":
+        return "This TikTok video was deleted or no longer exists on TikTok."
+    if reason == "unavailable":
+        return "This TikTok video is unavailable. It may have been removed or restricted."
+    if reason == "inaccessible":
+        if any(
+            keyword in text
+            for keyword in ("429", "rate limit", "rate-limit", "too many requests")
+        ):
+            return (
+                "TikTok is rate-limiting requests (HTTP 429). "
+                "Wait a few minutes and try again."
+            )
+        if any(
+            keyword in text
+            for keyword in ("geo", "country", "region")
+        ):
+            return "This TikTok content is not available in your region."
+        if any(
+            keyword in text
+            for keyword in (
+                "login",
+                "log in",
+                "sign in",
+                "registered users",
+                "cookies",
+                "captcha",
+                "age-restricted",
+                "age restricted",
+                "not a bot",
+            )
+        ):
+            return (
+                "TikTok requires sign-in or verification for this content. "
+                "Add cookies to yt-dlp or try again later."
+            )
+        return (
+            "TikTok denied access to this content. It may be restricted, "
+            "blocked, or temporarily unavailable."
+        )
+    if detail:
+        return f"TikTok access failed: {detail}"
+    return "TikTok access failed."
+
+
 def _wrap_ytdlp_error(exc: Exception) -> Exception:
     if isinstance(exc, (VideoAccessError, DownloadFailedError)):
         return exc
@@ -97,7 +147,7 @@ def _wrap_ytdlp_error(exc: Exception) -> Exception:
         "inaccessible",
     )
     if any(keyword in message.lower() for keyword in access_keywords):
-        return VideoAccessError(reason, message)
+        return VideoAccessError(reason, friendly_access_error_message(reason, message))
     return DownloadFailedError(message)
 
 

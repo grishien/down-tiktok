@@ -30,7 +30,11 @@ from .urls import (
     extract_username_from_url,
     normalize_profile_url,
 )
-from .ytdlp_integration import YTDLPClient, classify_error_message
+from .ytdlp_integration import (
+    YTDLPClient,
+    classify_error_message,
+    friendly_access_error_message,
+)
 from .sync import (
     ArchiveSynchronizer,
     ChannelSyncResult,
@@ -63,6 +67,7 @@ __all__ = [
     "extract_username",
     "extract_username_from_url",
     "format_publication_date",
+    "friendly_access_error_message",
     "generate_topic",
     "normalize_profile_url",
     "sanitize_component",

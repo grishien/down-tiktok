@@ -175,18 +175,18 @@ Implement the main Windows desktop interface using CustomTkinter.
 
 ## Phase 5 — Final Integration and Usability
 
-- [ ] Integrate all application modules.
-- [ ] Verify adding a new channel.
-- [ ] Verify downloading an entire channel.
-- [ ] Verify filename generation and uniqueness.
-- [ ] Verify incremental downloading.
-- [ ] Verify new-video indicators.
-- [ ] Verify filesystem/database reconciliation.
-- [ ] Verify application restart and recovery after interruption.
-- [ ] Verify UI responsiveness during downloads and scans.
-- [ ] Improve error messages for common TikTok access restrictions.
-- [ ] Update README with installation and usage instructions.
-- [ ] Add a Windows launcher script (`run.bat`).
+- [x] Integrate all application modules.
+- [x] Verify adding a new channel.
+- [x] Verify downloading an entire channel.
+- [x] Verify filename generation and uniqueness.
+- [x] Verify incremental downloading.
+- [x] Verify new-video indicators.
+- [x] Verify filesystem/database reconciliation.
+- [x] Verify application restart and recovery after interruption.
+- [x] Verify UI responsiveness during downloads and scans.
+- [x] Improve error messages for common TikTok access restrictions.
+- [x] Update README with installation and usage instructions.
+- [x] Add a Windows launcher script (`run.bat`).
 
 **Commit:** `feat: complete TikTok archive application`
 
