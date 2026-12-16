@@ -75,10 +75,10 @@ def format_publication_date(
     timestamp: Optional[float] = None,
     upload_date: Optional[str] = None,
 ) -> str:
-    """Format the publication date as YYYY-MM-DD or YYYY-MM-DD-HH-MM-SS."""
+    """Format the publication date as YYYY-MM-DD."""
     if timestamp is not None:
         dt = datetime.fromtimestamp(float(timestamp), tz=timezone.utc)
-        return dt.strftime("%Y-%m-%d-%H-%M-%S")
+        return dt.strftime("%Y-%m-%d")
     if upload_date:
         raw = str(upload_date).strip()
         for fmt in ("%Y%m%d", "%Y-%m-%d"):

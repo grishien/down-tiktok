@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS channels (
     display_name TEXT NOT NULL DEFAULT '',
     profile_url TEXT NOT NULL DEFAULT '',
     description TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
     follower_count INTEGER,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -58,6 +59,7 @@ _CHANNEL_UPDATABLE = {
     "display_name",
     "profile_url",
     "description",
+    "notes",
     "follower_count",
     "last_scan_at",
     "last_scan_attempt_at",
@@ -67,6 +69,7 @@ _CHANNEL_UPDATABLE = {
 }
 
 _CHANNEL_MIGRATION_COLUMNS = {
+    "notes": "TEXT NOT NULL DEFAULT ''",
     "last_scan_at": "TEXT",
     "last_scan_attempt_at": "TEXT",
     "last_scan_status": "TEXT NOT NULL DEFAULT 'never'",
@@ -173,6 +176,7 @@ class ArchiveDatabase:
         display_name: str = "",
         profile_url: str = "",
         description: str = "",
+        notes: str = "",
         follower_count: Optional[int] = None,
     ) -> ChannelRecord:
         username = username.strip()
@@ -183,15 +187,16 @@ class ArchiveDatabase:
             cursor = self.connection.execute(
                 """
                 INSERT INTO channels
-                    (username, display_name, profile_url, description,
+                    (username, display_name, profile_url, description, notes,
                      follower_count, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     username,
                     display_name,
                     profile_url,
                     description,
+                    notes,
                     follower_count,
                     now,
                     now,
@@ -204,6 +209,7 @@ class ArchiveDatabase:
             display_name=display_name,
             profile_url=profile_url,
             description=description,
+            notes=notes,
             follower_count=follower_count,
             created_at=now,
             updated_at=now,

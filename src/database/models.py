@@ -33,6 +33,7 @@ class ChannelRecord:
     display_name: str = ""
     profile_url: str = ""
     description: str = ""
+    notes: str = ""
     follower_count: Optional[int] = None
     created_at: str = ""
     updated_at: str = ""
@@ -50,6 +51,7 @@ class ChannelRecord:
             display_name=row["display_name"],
             profile_url=row["profile_url"],
             description=row["description"],
+            notes=row["notes"],
             follower_count=row["follower_count"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],

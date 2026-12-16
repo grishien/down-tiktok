@@ -507,6 +507,51 @@ class RefreshTests(UITestBase):
         self.assertFalse(self.controller.has_failed_operations())
 
 
+class ChannelNotesTests(UITestBase):
+    def test_notes_column_and_edit_dialog_persist_notes(self):
+        self.write_video(
+            "alice", "2026-12-15-topic-111.mp4", size=100
+        )
+        self.start_ready()
+        self.select("alice")
+        self.assertEqual(
+            self.window.channel_rows["alice"]["notes_label"].cget("text"), ""
+        )
+
+        self.window.edit_notes_button.invoke()
+        self.assertIsNotNone(self.window._notes_dialog)
+        self.window._notes_textbox.insert("1.0", "Cooking and recipes")
+        self.window._notes_save_button.invoke()
+        self.assertIsNone(self.window._notes_dialog)
+        wait_until(
+            self.window,
+            lambda: self.window.channel_rows["alice"]["notes_label"].cget("text")
+            == "Cooking and recipes",
+            message="notes displayed in channel column",
+        )
+        self.assertEqual(
+            self.manager.db.get_channel_by_username("alice").notes,
+            "Cooking and recipes",
+        )
+        self.assertEqual(
+            self.controller.get_channels()[0].notes, "Cooking and recipes"
+        )
+
+        # Cancelling an edit keeps the saved note unchanged.
+        self.window.edit_notes_button.invoke()
+        self.assertEqual(
+            self.window._notes_textbox.get("1.0", "end-1c"),
+            "Cooking and recipes",
+        )
+        self.window._notes_textbox.delete("1.0", "end")
+        self.window._notes_textbox.insert("1.0", "Should not be saved")
+        self.window._notes_cancel_button.invoke()
+        self.assertEqual(
+            self.manager.db.get_channel_by_username("alice").notes,
+            "Cooking and recipes",
+        )
+
+
 class ChannelContentsTests(UITestBase):
     def test_videos_columns_sorting_and_open_actions(self):
         first = self.write_video(
@@ -668,6 +713,50 @@ class DownloadProgressTests(UITestBase):
             path.name for path in (self.media / "alice").glob("*.mp4")
         )
         self.assertEqual(len(files), 3)
+
+    def test_video_list_refreshes_after_each_downloaded_video(self):
+        self.write_video(
+            "alice", "2026-12-15-18-32-41-first-111.mp4", size=100
+        )
+        self.handler.add_channel("alice", ["111", "222", "333"])
+        gate_started = threading.Event()
+        gate_release = threading.Event()
+
+        def on_download(opts, url, path, hooks):
+            if url.endswith("/333"):
+                gate_started.set()
+                gate_release.wait(5)
+
+        self.handler.on_download = on_download
+        self.start_ready()
+        self.select("alice")
+        self.assertEqual(len(self.window.video_rows), 1)
+        self.window.download_button.invoke()
+        self.assertTrue(gate_started.wait(3))
+        # The second downloaded video must appear while the third is still
+        # downloading.
+        wait_until(
+            self.window,
+            lambda: len(self.window.video_rows) == 2
+            and any(
+                "222" in row["filename_label"].cget("text")
+                for row in self.window.video_rows
+            )
+            and self.window.video_count_label.cget("text")
+            == "Downloaded videos: 2",
+            message="video list refreshed after each download",
+        )
+        self.assertIn(
+            "333", self.window.current_video_label.cget("text")
+        )
+        gate_release.set()
+        wait_until(
+            self.window,
+            lambda: "@alice updated: 2 downloaded"
+            in self.window.status_label.cget("text")
+            and len(self.window.video_rows) == 3,
+            message="all downloads finished",
+        )
 
     def test_stop_cancels_current_download_safely(self):
         self.write_video(

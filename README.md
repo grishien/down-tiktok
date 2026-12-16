@@ -54,9 +54,10 @@ To start without the launcher:
 3. **Refresh**: select a channel and click **Refresh Channel**, or click **Refresh All** to check every channel for new videos without downloading them.
 4. **Download / Update**: select a channel and click **Download / Update**. Only videos not already present locally are downloaded. Progress shows the current channel, video, filename, progress bars, downloaded/total counts, and speed. **Stop** safely cancels the current download.
 5. **Errors and retries**: failures and access restrictions appear in the Errors panel. When an operation is retryable, click **Retry Failed**.
-6. **Browse videos**: select a channel to see its videos with filename, publication date, and file size. Sort by date and use **Open** or **Folder** to open a video or its directory, or **Open Folder** for the channel directory.
-7. **Remove a channel**: click **Remove Channel**. Removing a channel keeps media files unless you explicitly choose **Delete media and remove** in the confirmation dialog. Media is never deleted automatically.
-8. **Window settings**: window size/position and sort preference are saved in `data/ui_settings.json` and restored on restart.
+6. **Channel notes**: select a channel and click **Edit Notes** (or click the channel's Notes cell) to describe what the channel is about. Notes are shown in the **Notes** column of the channel list and saved in the archive database.
+7. **Browse videos**: select a channel to see its videos with filename, publication date, and file size. Sort by date and use **Open** or **Folder** to open a video or its directory, or **Open Folder** for the channel directory.
+8. **Remove a channel**: click **Remove Channel**. Removing a channel keeps media files unless you explicitly choose **Delete media and remove** in the confirmation dialog. Media is never deleted automatically.
+9. **Window settings**: window size/position and sort preference are saved in `data/ui_settings.json` and restored on restart.
 
 ## Storage and Recovery
 
@@ -82,7 +83,8 @@ project/
 └── tests/
 ```
 
-- Video filenames follow `<DATE>-<TOPIC>-<VIDEO_ID>.<ext>`. The publication timestamp is used when available, otherwise the publication date; times are never invented. TOPIC is built from the first meaningful title/caption words, sanitized for Windows filesystems. The video ID keeps names unique and the original extension is preserved.
+- Video filenames follow `<DATE>-<TOPIC>-<VIDEO_ID>.<ext>`, where DATE is the publication date formatted as `YYYY-MM-DD` (no time component). TOPIC is built from the first meaningful title/caption words, sanitized for Windows filesystems. The video ID keeps names unique and the original extension is preserved. Older files that include a time component are still recognized by the archive scanner.
+- Channel notes are stored in the `notes` column of the SQLite `channels` table; existing databases are migrated automatically on startup.
 - The filesystem is the source of truth. On startup the app scans `media/` and reconciles SQLite with the actual files, so manually added folders/videos are discovered and missing database rows are rebuilt.
 - Deleting `data/archive.db` is recoverable: the next startup rescans `media/` and restores the archive index.
 - Interrupted or cancelled downloads do not create database records for incomplete files. Partial `.part` files are ignored by the archive scan, and on restart the remaining missing videos are detected and downloaded again without re-downloading completed ones.

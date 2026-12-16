@@ -156,7 +156,7 @@ class FilenameTests(unittest.TestCase):
 
     def test_publication_date_formatting(self):
         ts = datetime(2026, 12, 15, 18, 32, 41, tzinfo=timezone.utc).timestamp()
-        self.assertEqual(format_publication_date(ts, "20261215"), "2026-12-15-18-32-41")
+        self.assertEqual(format_publication_date(ts, "20261215"), "2026-12-15")
         self.assertEqual(format_publication_date(None, "20261215"), "2026-12-15")
         self.assertEqual(format_publication_date(None, "2026-12-15"), "2026-12-15")
         self.assertEqual(format_publication_date(None, None), "undated")
@@ -173,7 +173,7 @@ class FilenameTests(unittest.TestCase):
             ext="mp4",
         )
         self.assertEqual(
-            build_video_filename(video), "2026-12-15-18-32-41-topic-123456.mp4"
+            build_video_filename(video), "2026-12-15-topic-123456.mp4"
         )
 
     def test_build_video_filename_date_only_and_extension_preserved(self):
@@ -404,7 +404,7 @@ class DownloaderTests(unittest.TestCase):
         expected_path = (
             self.media_dir
             / "fabio_cristi"
-            / "2026-12-15-18-32-41-topic-video-123456.mp4"
+            / "2026-12-15-topic-video-123456.mp4"
         )
         self.assertEqual(result.status, "completed")
         self.assertEqual(Path(result.filepath), expected_path)
@@ -462,7 +462,7 @@ class DownloaderTests(unittest.TestCase):
         info = sample_video_info()
         existing_dir = self.media_dir / "fabio_cristi"
         existing_dir.mkdir(parents=True)
-        existing_file = existing_dir / "2026-12-15-18-32-41-topic-video-123456.mp4"
+        existing_file = existing_dir / "2026-12-15-topic-video-123456.mp4"
         existing_file.write_bytes(b"already there")
         events: list[DownloadEvent] = []
         download_calls = []

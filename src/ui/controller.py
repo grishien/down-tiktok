@@ -34,6 +34,7 @@ class UIEvent:
 @dataclass
 class ChannelSummary:
     username: str
+    notes: str
     video_count: int
     total_size: int
     new_video_count: int
@@ -262,6 +263,7 @@ class UIController:
             summaries.append(
                 ChannelSummary(
                     username=record.username,
+                    notes=record.notes,
                     video_count=stats.video_count if stats else 0,
                     total_size=stats.total_size if stats else 0,
                     new_video_count=record.new_video_count,
@@ -296,6 +298,22 @@ class UIController:
         known.sort(key=lambda row: row.sort_key, reverse=sort_desc)
         unknown.sort(key=lambda row: row.filename.lower())
         return known + unknown
+
+    def get_channel_notes(self, username: str) -> str:
+        record = self.manager.get_channel(username)
+        return record.notes if record is not None else ""
+
+    def set_channel_notes(self, username: str, notes: str) -> bool:
+        """Save notes describing what a channel is about."""
+        record = self.manager.set_channel_notes(username, notes)
+        if record is None:
+            self._emit("status", message=f"@{username} was not found.")
+            return False
+        self._emit("channels")
+        self._emit(
+            "status", message=f"Saved notes for @{record.username}."
+        )
+        return True
 
     def _channel_directory(self, username: str) -> Path:
         target = (username or "").strip().lower()
@@ -532,6 +550,15 @@ class UIController:
             if cancel_event.is_set():
                 payload["cancelling"] = True
             self._emit("sync_progress", **payload)
+            if payload.get("type") == "video_finished" and payload.get(
+                "status"
+            ) in ("completed", "skipped"):
+                # The synchronizer has already indexed the file by now, so
+                # refresh the downloaded videos list after every video.
+                self._emit(
+                    "videos",
+                    username=payload.get("channel") or username,
+                )
 
         result = self.synchronizer.sync_channel(
             username,

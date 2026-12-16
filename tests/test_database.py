@@ -46,7 +46,7 @@ class DatabaseInitializationTests(unittest.TestCase):
         channel_columns = {
             row["name"] for row in db.connection.execute("PRAGMA table_info(channels)")
         }
-        self.assertTrue({"id", "username", "profile_url"} <= channel_columns)
+        self.assertTrue({"id", "username", "profile_url", "notes"} <= channel_columns)
         video_columns = {
             row["name"] for row in db.connection.execute("PRAGMA table_info(videos)")
         }
@@ -127,6 +127,26 @@ class ChannelCrudTests(unittest.TestCase):
         self.assertTrue(self.db.delete_channel(channel.id))
         self.assertFalse(self.db.delete_channel(channel.id))
         self.assertIsNone(self.db.get_channel(channel.id))
+
+    def test_channel_notes_create_update_and_manager_helper(self):
+        channel = self.db.create_channel("alice", notes="Cooking tips")
+        self.assertEqual(channel.notes, "Cooking tips")
+        self.assertEqual(self.db.get_channel(channel.id).notes, "Cooking tips")
+
+        updated = self.db.update_channel(channel.id, notes="Travel and food")
+        self.assertEqual(updated.notes, "Travel and food")
+
+        tmp = Path(tempfile.mkdtemp(prefix="tt_notes_"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        media = tmp / "media"
+        (media / "alice").mkdir(parents=True)
+        manager = ArchiveManager(tmp / "data" / "archive.db", media)
+        self.addCleanup(manager.close)
+        manager.reconcile()
+        saved = manager.set_channel_notes("alice", "  Daily vlogs  ")
+        self.assertEqual(saved.notes, "Daily vlogs")
+        self.assertEqual(manager.get_channel("alice").notes, "Daily vlogs")
+        self.assertIsNone(manager.set_channel_notes("missing", "x"))
 
     def test_channel_username_unique_case_insensitive(self):
         self.db.create_channel("Alice")

@@ -408,8 +408,8 @@ class IncrementalDownloadTests(SyncTestBase):
         files = sorted(path.name for path in channel_dir.glob("*.mp4"))
         self.assertEqual(len(files), 3)
         self.assertIn("2026-12-15-18-32-41-first-111.mp4", files)
-        self.assertIn("2026-12-15-18-32-41-second-video-222.mp4", files)
-        self.assertIn("2026-12-15-18-32-41-third-video-333.mp4", files)
+        self.assertIn("2026-12-15-second-video-222.mp4", files)
+        self.assertIn("2026-12-15-third-video-333.mp4", files)
 
         record = self.manager.get_channel("fabio_cristi")
         self.assertEqual(record.new_video_count, 0)
@@ -422,16 +422,17 @@ class IncrementalDownloadTests(SyncTestBase):
         video_222 = self.manager.db.get_video("222")
         self.assertEqual(video_222.channel_id, record.id)
         self.assertEqual(
-            video_222.filename, "2026-12-15-18-32-41-second-video-222.mp4"
+            video_222.filename, "2026-12-15-second-video-222.mp4"
         )
         self.assertEqual(
             video_222.filepath,
-            "fabio_cristi/2026-12-15-18-32-41-second-video-222.mp4",
+            "fabio_cristi/2026-12-15-second-video-222.mp4",
         )
         self.assertEqual(video_222.download_status, "downloaded")
         self.assertEqual(video_222.filesize, len(b"video-content"))
         self.assertEqual(video_222.upload_date, "20261215")
-        self.assertIsNotNone(video_222.upload_timestamp)
+        # Date-only filenames no longer encode a publication time.
+        self.assertIsNone(video_222.upload_timestamp)
         self.assertIsNotNone(self.manager.db.get_video("333"))
         self.assertIsNone(self.manager.db.get_video("111"))
 
@@ -462,8 +463,8 @@ class IncrementalDownloadTests(SyncTestBase):
         self.assertEqual(
             sorted(path.name for path in (self.media / "alice").glob("*.mp4")),
             [
-                "2026-12-15-18-32-41-video-111-111.mp4",
-                "2026-12-15-18-32-41-video-333-333.mp4",
+                "2026-12-15-video-111-111.mp4",
+                "2026-12-15-video-333-333.mp4",
             ],
         )
         record = self.manager.get_channel("alice")
@@ -677,10 +678,12 @@ class MigrationTests(unittest.TestCase):
                 "last_scan_status",
                 "last_scan_error",
                 "new_video_count",
+                "notes",
             }
             <= columns
         )
         alice = db.get_channel_by_username("alice")
+        self.assertEqual(alice.notes, "")
         self.assertIsNone(alice.last_scan_at)
         self.assertIsNone(alice.last_scan_attempt_at)
         self.assertEqual(alice.last_scan_status, ScanStatus.NEVER.value)

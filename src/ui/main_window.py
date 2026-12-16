@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 from pathlib import Path
 from typing import Any, Optional
 
@@ -39,6 +40,9 @@ class MainWindow(ctk.CTk):
         self._poll_job: Optional[str] = None
         self._remove_dialog: Optional[ctk.CTkToplevel] = None
         self._remove_dialog_username: Optional[str] = None
+        self._notes_dialog: Optional[ctk.CTkToplevel] = None
+        self._notes_dialog_username: Optional[str] = None
+        self._notes_textbox: Optional[ctk.CTkTextbox] = None
         self.selected_channel: Optional[str] = None
         self.sort_desc = bool(self.settings.sort_desc)
         self.channel_rows: dict[str, dict[str, Any]] = {}
@@ -100,6 +104,12 @@ class MainWindow(ctk.CTk):
             command=self._on_open_selected_folder,
         )
         self.open_folder_button.pack(side="left", padx=6)
+        self.edit_notes_button = ctk.CTkButton(
+            toolbar,
+            text="Edit Notes",
+            command=self._on_edit_notes_clicked,
+        )
+        self.edit_notes_button.pack(side="left", padx=6)
         self.remove_button = ctk.CTkButton(
             toolbar,
             text="Remove Channel",
@@ -118,18 +128,36 @@ class MainWindow(ctk.CTk):
 
         channels_panel = ctk.CTkFrame(content)
         channels_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
-        channels_panel.grid_rowconfigure(1, weight=1)
+        channels_panel.grid_rowconfigure(2, weight=1)
         channels_panel.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             channels_panel,
             text="Channels",
             font=ctk.CTkFont(size=14, weight="bold"),
         ).grid(row=0, column=0, sticky="w", padx=10, pady=(8, 4))
+        channels_header = ctk.CTkFrame(channels_panel, fg_color="transparent")
+        channels_header.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 2))
+        channels_header.grid_columnconfigure(0, weight=1)
+        header_specs = (
+            ("Channel", 0, "w", 0),
+            ("Notes", 1, "w", 0),
+            ("New", 2, "center", 0),
+            ("Videos", 3, "center", 0),
+            ("Size", 4, "e", 0),
+        )
+        for text, column, anchor, padx in header_specs:
+            ctk.CTkLabel(
+                channels_header,
+                text=text,
+                text_color=("gray35", "gray65"),
+                anchor=anchor,
+                width=self._channel_column_width(column),
+            ).grid(row=0, column=column, sticky="ew", padx=padx)
         self.channels_frame = ctk.CTkScrollableFrame(
-            channels_panel, width=330, height=360
+            channels_panel, width=470, height=360
         )
         self.channels_frame.grid(
-            row=1, column=0, sticky="nsew", padx=6, pady=(0, 6)
+            row=2, column=0, sticky="nsew", padx=6, pady=(0, 6)
         )
 
         videos_panel = ctk.CTkFrame(content)
@@ -303,6 +331,12 @@ class MainWindow(ctk.CTk):
         self._cancel_pending_callbacks()
         self.destroy()
 
+    def destroy(self) -> None:
+        super().destroy()
+        # Collect Tk widget cycles on the UI thread; garbage-collecting Tk
+        # font objects from a worker thread can block that worker.
+        gc.collect()
+
     def _cancel_pending_callbacks(self) -> None:
         """Cancel pending Tk timers without touching registered commands."""
         try:
@@ -334,9 +368,22 @@ class MainWindow(ctk.CTk):
             self._build_channel_row(channel)
         self._highlight_selected_channel()
 
+    @staticmethod
+    def _channel_column_width(column: int) -> int:
+        return {0: 120, 1: 150, 2: 72, 3: 62, 4: 62}.get(column, 60)
+
+    @staticmethod
+    def _note_preview(notes: str, max_chars: int = 26) -> str:
+        text = " ".join((notes or "").split())
+        if len(text) > max_chars:
+            return text[: max_chars - 1].rstrip() + "…"
+        return text
+
     def _build_channel_row(self, channel: ChannelSummary) -> None:
         row = ctk.CTkFrame(self.channels_frame, fg_color="transparent")
         row.pack(fill="x", pady=2)
+        row.grid_columnconfigure(0, weight=1)
+        row.grid_columnconfigure(1, weight=0)
         name_button = ctk.CTkButton(
             row,
             text=f"@{channel.username}",
@@ -346,7 +393,14 @@ class MainWindow(ctk.CTk):
             hover_color=("gray85", "gray25"),
             command=lambda name=channel.username: self.select_channel(name),
         )
-        name_button.pack(side="left", fill="x", expand=True)
+        name_button.grid(row=0, column=0, sticky="ew")
+        notes_label = ctk.CTkLabel(
+            row,
+            text=self._note_preview(channel.notes),
+            width=self._channel_column_width(1),
+            anchor="w",
+        )
+        notes_label.grid(row=0, column=1, sticky="ew", padx=(4, 4))
         new_text = (
             f"● {channel.new_video_count} new"
             if channel.new_video_count > 0
@@ -356,35 +410,40 @@ class MainWindow(ctk.CTk):
             row,
             text=new_text,
             text_color=_NEW_COLOR,
-            width=75,
-            anchor="w",
+            width=self._channel_column_width(2),
+            anchor="center",
         )
-        new_label.pack(side="left", padx=(4, 4))
+        new_label.grid(row=0, column=2, sticky="ew", padx=(2, 2))
         count_label = ctk.CTkLabel(
             row,
             text=(
                 f"{channel.video_count} "
                 f"{'video' if channel.video_count == 1 else 'videos'}"
             ),
-            width=70,
-            anchor="e",
+            width=self._channel_column_width(3),
+            anchor="center",
         )
-        count_label.pack(side="left", padx=(0, 4))
+        count_label.grid(row=0, column=3, sticky="ew", padx=(0, 2))
         size_label = ctk.CTkLabel(
             row,
             text=format_file_size(channel.total_size),
-            width=70,
+            width=self._channel_column_width(4),
             anchor="e",
         )
-        size_label.pack(side="left", padx=(0, 2))
+        size_label.grid(row=0, column=4, sticky="ew", padx=(0, 2))
         for widget in (new_label, count_label, size_label):
             widget.bind(
                 "<Button-1>",
                 lambda _event, name=channel.username: self.select_channel(name),
             )
+        notes_label.bind(
+            "<Button-1>",
+            lambda _event, name=channel.username: self._show_notes_dialog(name),
+        )
         self.channel_rows[channel.username] = {
             "frame": row,
             "name_button": name_button,
+            "notes_label": notes_label,
             "new_label": new_label,
             "count_label": count_label,
             "size_label": size_label,
@@ -441,6 +500,11 @@ class MainWindow(ctk.CTk):
         if not self._require_selection():
             return
         self.controller.open_channel_directory(self.selected_channel)
+
+    def _on_edit_notes_clicked(self) -> None:
+        if not self._require_selection():
+            return
+        self._show_notes_dialog(self.selected_channel)
 
     def _on_remove_selected(self) -> None:
         if not self._require_selection():
@@ -523,6 +587,73 @@ class MainWindow(ctk.CTk):
         ):
             self.selected_channel = None
             self.refresh_videos()
+
+    # ------------------------------------------------------------------
+    # Channel notes
+    # ------------------------------------------------------------------
+    def _show_notes_dialog(self, username: str) -> None:
+        if self._notes_dialog is not None:
+            try:
+                self._notes_dialog.destroy()
+            except Exception:
+                pass
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Channel notes")
+        dialog.geometry("460x250")
+        dialog.transient(self)
+        self._notes_dialog = dialog
+        self._notes_dialog_username = username
+        ctk.CTkLabel(
+            dialog,
+            text=f"Notes for @{username}",
+            font=ctk.CTkFont(size=15, weight="bold"),
+        ).pack(pady=(16, 2))
+        ctk.CTkLabel(
+            dialog, text="Describe what this channel is about."
+        ).pack(padx=16, pady=(0, 4))
+        self._notes_textbox = ctk.CTkTextbox(dialog, height=90)
+        self._notes_textbox.pack(fill="x", padx=16, pady=6)
+        self._notes_textbox.insert(
+            "1.0", self.controller.get_channel_notes(username)
+        )
+        buttons = ctk.CTkFrame(dialog, fg_color="transparent")
+        buttons.pack(pady=10)
+        self._notes_save_button = ctk.CTkButton(
+            buttons,
+            text="Save",
+            width=100,
+            command=lambda: self._finish_notes(
+                username, self._notes_textbox.get("1.0", "end-1c")
+            ),
+        )
+        self._notes_save_button.pack(side="left", padx=4)
+        self._notes_cancel_button = ctk.CTkButton(
+            buttons,
+            text="Cancel",
+            width=100,
+            fg_color=("gray70", "gray30"),
+            hover_color=("gray60", "gray20"),
+            command=lambda: self._finish_notes(username, None),
+        )
+        self._notes_cancel_button.pack(side="left", padx=4)
+        dialog.protocol(
+            "WM_DELETE_WINDOW", lambda: self._finish_notes(username, None)
+        )
+
+    def _finish_notes(self, username: str, notes: Optional[str]) -> None:
+        dialog = self._notes_dialog
+        self._notes_dialog = None
+        self._notes_dialog_username = None
+        self._notes_textbox = None
+        if dialog is not None:
+            try:
+                dialog.destroy()
+            except Exception:
+                pass
+        if notes is None:
+            return
+        if self.controller.set_channel_notes(username, notes):
+            self.refresh_channels()
 
     # ------------------------------------------------------------------
     # Channel contents / videos

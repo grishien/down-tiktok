@@ -27,7 +27,7 @@ project/
 ├── .gitignore
 ├── media/
 │   ├── fabio_cristi/
-│   │   ├── 2026-12-15-18-32-41-topic-123456.mp4
+│   │   ├── 2026-12-15-topic-123456.mp4
 │   │   └── ...
 │   └── another_author/
 ├── data/
@@ -45,14 +45,14 @@ Actual implementation may adjust the source layout if justified.
 `<DATE>-<TOPIC>-<VIDEO_ID>.mp4`
 
 Rules:
-- Use publication date and time whenever available.
+- Use the publication date formatted as `YYYY-MM-DD` whenever available (no time component).
 - Use the video title/caption to generate TOPIC.
 - Extract the first 2–5 meaningful words.
 - Remove filesystem-invalid characters.
 - Normalize whitespace and special characters.
 - Keep filenames reasonably short.
-- If the publication timestamp is unavailable, use the available date.
-- Never invent publication times.
+- If the publication date is unavailable, use `undated`.
+- Never invent publication dates.
 - Video ID must always be included to guarantee uniqueness.
 - Preserve the original video file extension.
 

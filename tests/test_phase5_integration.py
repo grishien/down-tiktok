@@ -362,9 +362,9 @@ class EndToEndFlowTests(Phase5IntegrationBase):
         )
 
         expected_files = {
-            "2026-12-15-18-32-41-first-video-111.mp4",
-            "2026-12-15-18-32-41-first-video-222.mp4",
-            "2026-12-15-18-32-41-best-tiktok-test-video-333.webm",
+            "2026-12-15-first-video-111.mp4",
+            "2026-12-15-first-video-222.mp4",
+            "2026-12-15-best-tiktok-test-video-333.webm",
         }
         actual_files = set(
             path.name
@@ -373,14 +373,14 @@ class EndToEndFlowTests(Phase5IntegrationBase):
         )
         self.assertEqual(actual_files, expected_files)
         self.assertEqual(len(actual_files), 3)
-        convention = re.compile(r"^\d{4}-\d{2}-\d{2}(-\d{2}-\d{2}-\d{2})?-[a-z0-9-]+-[A-Za-z0-9_-]+\.[A-Za-z0-9]+$")
+        convention = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z0-9-]+-[A-Za-z0-9_-]+\.[A-Za-z0-9]+$")
         for name in actual_files:
             self.assertRegex(name, convention)
             self.assertFalse(any(char in name for char in '<>:"/\\|?*'))
 
         # Same timestamp and title still produce unique names via the video ID.
-        self.assertIn("111", "2026-12-15-18-32-41-first-video-111.mp4")
-        self.assertIn("222", "2026-12-15-18-32-41-first-video-222.mp4")
+        self.assertIn("111", "2026-12-15-first-video-111.mp4")
+        self.assertIn("222", "2026-12-15-first-video-222.mp4")
         self.assertEqual(
             len({name.rsplit("-", 1)[-1] for name in actual_files}), 3
         )
@@ -442,7 +442,7 @@ class EndToEndFlowTests(Phase5IntegrationBase):
             timeout=10.0,
             message="initial full download",
         )
-        file_111 = self.media() / "alice" / "2026-12-15-18-32-41-video-111-111.mp4"
+        file_111 = self.media() / "alice" / "2026-12-15-video-111-111.mp4"
         original_bytes = file_111.read_bytes()
         self.assertEqual(len(self.backend.download_calls), 2)
 
@@ -509,7 +509,7 @@ class RecoveryAndReconciliationTests(Phase5IntegrationBase):
             message="bob initial download",
         )
         deleted_file = (
-            self.media() / "bob" / "2026-12-15-18-32-41-video-222-222.mp4"
+            self.media() / "bob" / "2026-12-15-video-222-222.mp4"
         )
         self.assertTrue(deleted_file.exists())
         window.on_close()
@@ -650,14 +650,14 @@ class RecoveryAndReconciliationTests(Phase5IntegrationBase):
             message="safe cancellation",
         )
         self.assertTrue(
-            (self.media() / "carol" / "2026-12-15-18-32-41-video-111-111.mp4").exists()
+            (self.media() / "carol" / "2026-12-15-video-111-111.mp4").exists()
         )
         self.assertFalse(
-            (self.media() / "carol" / "2026-12-15-18-32-41-video-222-222.mp4").exists()
+            (self.media() / "carol" / "2026-12-15-video-222-222.mp4").exists()
         )
         self.assertEqual(
             list((self.media() / "carol").glob("*-222.mp4.part")),
-            [self.media() / "carol" / "2026-12-15-18-32-41-video-222-222.mp4.part"],
+            [self.media() / "carol" / "2026-12-15-video-222-222.mp4.part"],
         )
         manager = window.controller.manager
         self.assertIsNotNone(manager.db.get_video("111"))
@@ -719,7 +719,7 @@ class RecoveryAndReconciliationTests(Phase5IntegrationBase):
             2,
         )
         self.assertTrue(
-            (self.media() / "carol" / "2026-12-15-18-32-41-video-222-222.mp4").exists()
+            (self.media() / "carol" / "2026-12-15-video-222-222.mp4").exists()
         )
         self.assertIsNotNone(
             restarted.controller.manager.db.get_video("222")

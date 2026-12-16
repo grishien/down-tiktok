@@ -185,6 +185,15 @@ class ArchiveManager:
     def get_channel(self, username: str) -> Optional[ChannelRecord]:
         return self.db.get_channel_by_username(username)
 
+    def set_channel_notes(
+        self, username: str, notes: str
+    ) -> Optional[ChannelRecord]:
+        """Persist free-form notes describing what a channel is about."""
+        channel = self.db.get_channel_by_username(username)
+        if channel is None:
+            return None
+        return self.db.update_channel(channel.id, notes=(notes or "").strip())
+
     def list_videos(self, username: Optional[str] = None) -> list[VideoRecord]:
         if username is None:
             return self.db.list_videos()
