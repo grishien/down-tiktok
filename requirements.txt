@@ -1,2 +1,4 @@
 customtkinter
 yt-dlp
+curl-cffi
+python-vlc

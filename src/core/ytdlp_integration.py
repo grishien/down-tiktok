@@ -51,6 +51,8 @@ def classify_error_message(message: str) -> str:
             "rate limit",
             "access denied",
             "inaccessible",
+            "unexpected response from webpage request",
+            "impersonate",
         )
     ):
         return "inaccessible"
@@ -106,6 +108,17 @@ def friendly_access_error_message(reason: str, detail: str = "") -> str:
                 "TikTok requires sign-in or verification for this content. "
                 "Add cookies to yt-dlp or try again later."
             )
+        if any(
+            keyword in text
+            for keyword in (
+                "unexpected response from webpage request",
+                "impersonate",
+            )
+        ):
+            return (
+                "TikTok blocked the request with a browser verification challenge. "
+                "Make sure the curl-cffi package is installed for yt-dlp and try again."
+            )
         return (
             "TikTok denied access to this content. It may be restricted, "
             "blocked, or temporarily unavailable."
@@ -145,6 +158,8 @@ def _wrap_ytdlp_error(exc: Exception) -> Exception:
         "rate limit",
         "access denied",
         "inaccessible",
+        "unexpected response from webpage request",
+        "impersonate",
     )
     if any(keyword in message.lower() for keyword in access_keywords):
         return VideoAccessError(reason, friendly_access_error_message(reason, message))
