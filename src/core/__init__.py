@@ -2,7 +2,12 @@
 
 from .archive import DownloadArchive
 from .downloader import TikTokDownloader
-from .errors import DownloadFailedError, TikTokDownloadError, VideoAccessError
+from .errors import (
+    DownloadCancelledError,
+    DownloadFailedError,
+    TikTokDownloadError,
+    VideoAccessError,
+)
 from .filenames import (
     build_video_filename,
     format_publication_date,
@@ -42,6 +47,7 @@ __all__ = [
     "ChannelSyncState",
     "ChannelUpdateResult",
     "DownloadArchive",
+    "DownloadCancelledError",
     "DownloadEvent",
     "DownloadEventType",
     "DownloadFailedError",

@@ -17,3 +17,7 @@ class VideoAccessError(TikTokDownloadError):
 
 class DownloadFailedError(TikTokDownloadError):
     """A download failed for a transient or unknown reason and may be retried."""
+
+
+class DownloadCancelledError(TikTokDownloadError):
+    """A download was stopped by a user-requested cancellation."""

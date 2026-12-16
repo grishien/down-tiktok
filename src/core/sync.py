@@ -51,6 +51,7 @@ class ChannelUpdateResult:
     download_results: list[DownloadResult] = field(default_factory=list)
     new_video_count: Optional[int] = None
     error: Optional[str] = None
+    cancelled: bool = False
 
 
 @dataclass
@@ -253,10 +254,36 @@ class ArchiveSynchronizer:
     # ------------------------------------------------------------------
     # Incremental downloading
     # ------------------------------------------------------------------
-    def sync_channel(self, channel_input: str) -> ChannelUpdateResult:
+    def sync_channel(
+        self,
+        channel_input: str,
+        cancel_event=None,
+        progress_callback: Optional[Callable[[dict], None]] = None,
+    ) -> ChannelUpdateResult:
         """Refresh a channel and download only videos missing locally."""
+
+        def notify(event: dict) -> None:
+            if progress_callback is not None:
+                try:
+                    progress_callback(event)
+                except Exception:
+                    pass
+
+        def is_cancelled() -> bool:
+            return cancel_event is not None and cancel_event.is_set()
+
+        if cancel_event is not None:
+            self.downloader.cancel_event = cancel_event
+        notify({"type": "scan_started", "channel": channel_input})
         scan_result = self.refresh_channel(channel_input)
         if not scan_result.complete:
+            notify(
+                {
+                    "type": "scan_failed",
+                    "channel": scan_result.username,
+                    "error": scan_result.error,
+                }
+            )
             return ChannelUpdateResult(
                 channel=scan_result.username,
                 scan=scan_result,
@@ -273,15 +300,55 @@ class ArchiveSynchronizer:
                 error="Channel record is missing",
             )
 
+        total = len(scan_result.new_video_ids)
+        notify(
+            {
+                "type": "scan_complete",
+                "channel": record.username,
+                "total": total,
+                "new_video_count": total,
+            }
+        )
         download_results: list[DownloadResult] = []
-        for video_id in scan_result.new_video_ids:
+        completed_count = 0
+        cancelled = False
+        for index, video_id in enumerate(scan_result.new_video_ids, start=1):
+            if is_cancelled():
+                cancelled = True
+                break
+            notify(
+                {
+                    "type": "video_started",
+                    "channel": record.username,
+                    "video_id": video_id,
+                    "index": index,
+                    "total": total,
+                    "downloaded_count": completed_count,
+                }
+            )
             url = scan_result.video_urls.get(video_id) or (
                 f"{TIKTOK_PROFILE_BASE}/@{record.username}/video/{video_id}"
             )
             result = self.downloader.download_video(url, channel=record.username)
             download_results.append(result)
             if result.status in ("completed", "skipped"):
+                completed_count += 1
                 self._index_downloaded_file(record, video_id, url, result)
+            notify(
+                {
+                    "type": "video_finished",
+                    "channel": record.username,
+                    "video_id": video_id,
+                    "index": index,
+                    "total": total,
+                    "downloaded_count": completed_count,
+                    "status": result.status,
+                    "error": result.error,
+                }
+            )
+            if result.status == "cancelled" or is_cancelled():
+                cancelled = True
+                break
 
         local_ids = set(self._local_video_ids(record.username))
         remaining = [
@@ -292,11 +359,21 @@ class ArchiveSynchronizer:
         self.manager.db.update_channel(
             record.id, new_video_count=len(remaining)
         )
+        if cancelled:
+            notify(
+                {
+                    "type": "cancelled",
+                    "channel": record.username,
+                    "total": total,
+                    "downloaded_count": completed_count,
+                }
+            )
         return ChannelUpdateResult(
             channel=record.username,
             scan=scan_result,
             download_results=download_results,
             new_video_count=len(remaining),
+            cancelled=cancelled,
         )
 
     def _index_downloaded_file(

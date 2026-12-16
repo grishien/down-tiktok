@@ -132,44 +132,44 @@ Implement the main Windows desktop interface using CustomTkinter.
 
 ### Main Window
 
-- [ ] Create the main application window.
-- [ ] Add a channel input field.
-- [ ] Add an Add Channel button.
-- [ ] Display all discovered channels from `media/`.
-- [ ] Display channel name, video count, and total size.
-- [ ] Display new-video indicators next to channel names.
-- [ ] Add a channel refresh action.
-- [ ] Add a refresh-all action.
-- [ ] Add a download/update action for individual channels.
-- [ ] Add a button to open the channel directory in Windows Explorer.
-- [ ] Add a channel removal action (never delete media without explicit confirmation).
+- [x] Create the main application window.
+- [x] Add a channel input field.
+- [x] Add an Add Channel button.
+- [x] Display all discovered channels from `media/`.
+- [x] Display channel name, video count, and total size.
+- [x] Display new-video indicators next to channel names.
+- [x] Add a channel refresh action.
+- [x] Add a refresh-all action.
+- [x] Add a download/update action for individual channels.
+- [x] Add a button to open the channel directory in Windows Explorer.
+- [x] Add a channel removal action (never delete media without explicit confirmation).
 
 ### Channel Contents
 
-- [ ] Display the videos belonging to the selected channel.
-- [ ] Display filename, publication date, and file size.
-- [ ] Support sorting by publication date.
-- [ ] Support opening the video file or its containing folder.
-- [ ] Display the total number of downloaded videos.
+- [x] Display the videos belonging to the selected channel.
+- [x] Display filename, publication date, and file size.
+- [x] Support sorting by publication date.
+- [x] Support opening the video file or its containing folder.
+- [x] Display the total number of downloaded videos.
 
 ### Download Progress
 
-- [ ] Display the currently downloading channel and video.
-- [ ] Display progress bars.
-- [ ] Display downloaded/total video counts when available.
-- [ ] Display download speed when available.
-- [ ] Display current video filename.
-- [ ] Implement Stop/Pause or safe cancellation of the current download.
-- [ ] Display errors and provide retry actions.
-- [ ] Ensure all downloads and metadata scans run outside the UI thread.
-- [ ] Use thread-safe event communication for UI updates.
+- [x] Display the currently downloading channel and video.
+- [x] Display progress bars.
+- [x] Display downloaded/total video counts when available.
+- [x] Display download speed when available.
+- [x] Display current video filename.
+- [x] Implement Stop/Pause or safe cancellation of the current download.
+- [x] Display errors and provide retry actions.
+- [x] Ensure all downloads and metadata scans run outside the UI thread.
+- [x] Use thread-safe event communication for UI updates.
 
 ### Application State
 
-- [ ] Load archive state on application startup.
-- [ ] Automatically scan the local filesystem on startup.
-- [ ] Persist window settings where useful.
-- [ ] Handle application shutdown during active downloads safely.
+- [x] Load archive state on application startup.
+- [x] Automatically scan the local filesystem on startup.
+- [x] Persist window settings where useful.
+- [x] Handle application shutdown during active downloads safely.
 
 **Commit:** `feat: implement desktop application UI`
 

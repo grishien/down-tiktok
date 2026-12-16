@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from .archive import DownloadArchive
-from .errors import VideoAccessError
+from .errors import DownloadCancelledError, VideoAccessError
 from .filenames import _sanitize_video_id, build_video_filename, sanitize_component
 from .models import (
     ChannelDownloadResult,
@@ -40,6 +40,7 @@ class TikTokDownloader:
         retry_delay: float = 1.0,
         sleep_func: Callable[[float], None] = time.sleep,
         event_callback: Optional[Callable[[DownloadEvent], None]] = None,
+        cancel_event: Optional[threading.Event] = None,
     ) -> None:
         self.media_dir = Path(media_dir)
         self.archive = DownloadArchive(archive_path)
@@ -47,6 +48,7 @@ class TikTokDownloader:
         self.max_retries = max(0, int(max_retries))
         self.retry_delay = max(0.0, float(retry_delay))
         self.sleep_func = sleep_func
+        self.cancel_event = cancel_event
         self.events: "queue.Queue[DownloadEvent]" = queue.Queue()
         self.last_progress: Optional[DownloadProgress] = None
         self._listeners: list[Callable[[DownloadEvent], None]] = []
@@ -92,6 +94,8 @@ class TikTokDownloader:
         channel: str,
     ) -> Callable[[dict[str, Any]], None]:
         def hook(data: dict[str, Any]) -> None:
+            if self.cancel_event is not None and self.cancel_event.is_set():
+                raise DownloadCancelledError("Download cancelled")
             if not isinstance(data, dict):
                 return
             status = str(data.get("status") or "")
@@ -131,8 +135,32 @@ class TikTokDownloader:
 
         return hook
 
+    def _is_cancelled(self) -> bool:
+        return self.cancel_event is not None and self.cancel_event.is_set()
+
+    @staticmethod
+    def _cancelled_result(
+        url: str,
+        channel: Optional[str] = None,
+        video_id: str = "",
+        filename: Optional[str] = None,
+        attempts: int = 0,
+    ) -> DownloadResult:
+        return DownloadResult(
+            video_id=video_id,
+            url=url,
+            status="cancelled",
+            filename=filename,
+            channel=channel,
+            attempts=attempts,
+            error="Download cancelled",
+            reason="cancelled",
+        )
+
     def download_video(self, url: str, channel: Optional[str] = None) -> DownloadResult:
         """Download a single video URL, returning a result instead of raising."""
+        if self._is_cancelled():
+            return self._cancelled_result(url, channel)
         try:
             video = self.client.extract_video_info(url)
         except VideoAccessError as exc:
@@ -169,6 +197,9 @@ class TikTokDownloader:
                 channel=channel,
                 error=str(exc),
             )
+
+        if self._is_cancelled():
+            return self._cancelled_result(url, channel, video_id=video.id)
 
         channel_name = channel
         if not channel_name:
@@ -272,6 +303,10 @@ class TikTokDownloader:
         hook = self._make_progress_hook(video, target, channel_name)
         attempt = 0
         while True:
+            if self._is_cancelled():
+                return self._cancelled_result(
+                    url, channel_name, video_id=video.id, filename=filename
+                )
             attempt += 1
             try:
                 filepath = Path(
@@ -325,6 +360,11 @@ class TikTokDownloader:
                     reason=exc.reason,
                 )
             except Exception as exc:
+                if self._is_cancelled():
+                    return self._cancelled_result(
+                        url, channel_name, video_id=video.id,
+                        filename=filename, attempts=attempt,
+                    )
                 message = str(exc) or exc.__class__.__name__
                 if attempt <= self.max_retries:
                     self._emit(
@@ -338,7 +378,14 @@ class TikTokDownloader:
                         )
                     )
                     if self.retry_delay > 0:
-                        self.sleep_func(self.retry_delay)
+                        if self.cancel_event is not None:
+                            if self.cancel_event.wait(self.retry_delay):
+                                return self._cancelled_result(
+                                    url, channel_name, video_id=video.id,
+                                    filename=filename, attempts=attempt,
+                                )
+                        else:
+                            self.sleep_func(self.retry_delay)
                     continue
                 self._emit(
                     DownloadEvent(

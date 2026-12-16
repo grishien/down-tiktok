@@ -18,4 +18,5 @@ media/*
 # SQLite database files
 data/*.db
 data/*.db-*
+data/ui_settings.json
 !data/.gitkeep
